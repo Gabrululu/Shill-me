@@ -9,7 +9,16 @@ import { Keypair, SystemProgram, Transaction } from "@solana/web3.js";
 import { poolAddress, tokenAddress } from "../shared/addresses.ts";
 import { client, loadKeypair, signer } from "./runtime.ts";
 
-export async function createDemoMint(payer: Keypair, verifier: Keypair, feeBps = 250) {
+type MintOptions = {
+  feeBps?: number;
+  feeAuthority?: boolean;
+  keepMintAuthority?: boolean;
+  wrongWithdrawAuthority?: boolean;
+  freezeAuthority?: boolean;
+};
+
+export async function createDemoMint(payer: Keypair, verifier: Keypair, options: MintOptions = {}) {
+  const { feeBps = 250, feeAuthority, keepMintAuthority, wrongWithdrawAuthority, freezeAuthority } = options;
   const program = client(payer);
   const mint = Keypair.generate();
   const pool = poolAddress(program.programId, mint.publicKey);
@@ -27,13 +36,18 @@ export async function createDemoMint(payer: Keypair, verifier: Keypair, feeBps =
       lamports: await program.provider.connection.getMinimumBalanceForRentExemption(space),
       space, programId: token,
     }),
-    createInitializeTransferFeeConfigInstruction(mint.publicKey, null, pool, feeBps, 1_000_000_000n, token),
-    createInitializeMintInstruction(mint.publicKey, 6, payer.publicKey, null, token),
+    createInitializeTransferFeeConfigInstruction(
+      mint.publicKey, feeAuthority ? payer.publicKey : null,
+      wrongWithdrawAuthority ? payer.publicKey : pool, feeBps, 1_000_000_000n, token,
+    ),
+    createInitializeMintInstruction(mint.publicKey, 6, payer.publicKey, freezeAuthority ? payer.publicKey : null, token),
     createAssociatedTokenAccountIdempotentInstruction(payer.publicKey, inventory, payer.publicKey, mint.publicKey, token),
     createMintToCheckedInstruction(mint.publicKey, inventory, payer.publicKey, 10_000_000_000_000n, 6, [], token),
-    createSetAuthorityInstruction(mint.publicKey, payer.publicKey, AuthorityType.MintTokens, null, [], token),
-    initialize,
   );
+  if (!keepMintAuthority) {
+    tx.add(createSetAuthorityInstruction(mint.publicKey, payer.publicKey, AuthorityType.MintTokens, null, [], token));
+  }
+  tx.add(initialize);
   const signature = await program.provider.sendAndConfirm!(tx, [mint]);
   return { program: program.programId, mint: mint.publicKey, pool, treasury, inventory, authority: payer.publicKey, verifier: verifier.publicKey, signature };
 }

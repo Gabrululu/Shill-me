@@ -11,8 +11,13 @@ import { campaignAddress, creatorAddress, submissionAddress, tokenAddress, urlAd
 import { client } from "./runtime.ts";
 import { testFees } from "./test-fees.ts";
 
+console.log("Checking mint authority, fee schedule and treasury address");
 const { authority, verifier, addresses, funded } = await testFees();
 const { mint, pool, treasury, inventory } = addresses;
+console.log("Mint:", mint.toBase58());
+console.log("Pool:", pool.toBase58());
+console.log("Treasury:", treasury.toBase58());
+console.log("Fees swept:", funded.toString(), "base units");
 const program = client(authority);
 const tokenProgram = TOKEN_2022_PROGRAM_ID;
 const systemProgram = SystemProgram.programId;
@@ -77,6 +82,7 @@ await assert.rejects(program.provider.sendAndConfirm!(new Transaction().add(
   createTransferCheckedInstruction(treasury, mint, inventory, authority.publicKey, 1n, 6, [], tokenProgram),
 )), /owner does not match|0x4/i);
 assert.equal(await balance(), before);
+console.log("Authority withdrawal rejected by Token-2022: owner does not match");
 await assert.rejects(create(1n, Number(funded + 1n), 500, 1, end).rpc(), /Budget/);
 await assert.rejects(create(1n, 1000, 500, 1, end, TOKEN_PROGRAM_ID).rpc(), /Constraint|InvalidProgramId/);
 await assert.rejects(create(1n, 1000, 500, 1, await deadline(-1)).rpc(), /Expired/);
@@ -102,13 +108,15 @@ await vet(a.publicKey);
 await methods.pause(true).accountsStrict(admin).rpc();
 await assert.rejects(attest(pda(1n), a.publicKey), /Paused/);
 await methods.pause(false).accountsStrict(admin).rpc();
-await attest(pda(1n), a.publicKey);
+const paidTx = await attest(pda(1n), a.publicKey);
 const creatorToken = await getAccount(conn, tokenAddress(mint, a.publicKey), "confirmed", tokenProgram);
 assert.equal(creatorToken.amount, 487n);
 assert.equal(getTransferFeeAmount(creatorToken)?.withheldAmount, 13n);
 assert.equal(await balance(), before - 500n);
 assert.equal((await state()).totalPaid.toString(), "500");
 assert.equal((await state()).reserved.toString(), "500");
+console.log("Verified payout transaction:", paidTx);
+console.log("Gross debit: 500 | creator net: 487 | withheld fee: 13 base units");
 await assert.rejects(attest(pda(1n), a.publicKey), /Reviewed/);
 await assert.rejects(attest(pda(1n), b.publicKey), /MaxPosts/);
 await close(pda(1n));
@@ -135,4 +143,16 @@ await assert.rejects(attest(pda(3n), a.publicKey), /Expired/);
 await close(pda(3n));
 assert.equal(await balance(), before - 1000n);
 assert.equal((await state()).reserved.toString(), "0");
-console.log("Atenea on-chain security checks passed", addresses);
+await assert.rejects(methods.setVerifier(a.publicKey).accountsStrict({
+  pool, authority: a.publicKey,
+}).signers([a]).rpc(), /ConstraintHasOne/);
+await methods.setVerifier(c.publicKey).accountsStrict(admin).rpc();
+assert.ok((await state()).verifier.equals(c.publicKey));
+await assert.rejects(attest(pda(2n), b.publicKey, { approve: false }), /ConstraintHasOne/);
+await attest(pda(2n), b.publicKey, { approve: false, reviewer: c });
+console.log("Duplicate URL, replay, expired and closed campaigns, destination, budgets, max posts and verifier rotation checked");
+console.log("Atenea on-chain security checks passed");
+if (process.env.ATENEA_E2E_RESULT) {
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(process.env.ATENEA_E2E_RESULT, JSON.stringify({ ...addresses, paidTx }, null, 2) + "\n");
+}
