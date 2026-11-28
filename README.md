@@ -8,7 +8,7 @@ Built for the Dev3pack Solana hackathon and the Request for Startups idea of dir
 
 - Program ID `J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF`. [Solana Explorer](https://explorer.solana.com/address/J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF?cluster=devnet)
 - Devnet mint, pool PDA and treasury ATA are pending devnet initialization.
-- Live interface on Sites requires owner access. [Open Atenea](https://atenea-dev3pack.gabrululu.chatgpt.site)
+- Live demo for the hackathon judges. [Open Atenea](https://atenea-dev3pack.gabrululu.chatgpt.site)
 - Demo video shows the E2E run using a local Solana validator. [Download demo video](app/public/demo.mp4) · [Watch on Sites](https://atenea-dev3pack.gabrululu.chatgpt.site/demo.mp4)
 
 ## Architecture
