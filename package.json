@@ -2,8 +2,12 @@
   "name": "atenea",
   "private": true,
   "type": "module",
-  "workspaces": ["app"],
-  "engines": { "node": ">=22.18" },
+  "workspaces": [
+    "app"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "dev": "npm run dev -w app",
     "build": "npm run build -w app",
@@ -17,7 +21,11 @@
     "@solana/spl-token": "0.4.15",
     "@solana/web3.js": "1.99.0",
     "ai": "^6.0.0",
-    "firecrawl": "4.57.0"
+    "firecrawl": "4.57.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
-  "overrides": { "@solana/web3.js": "1.99.0" }
+  "overrides": {
+    "@solana/web3.js": "1.99.0"
+  }
 }
