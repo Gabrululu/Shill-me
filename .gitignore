@@ -1,0 +1,9 @@
+node_modules/
+.next/
+target/
+.anchor/
+.env
+.env.*
+!.env.example
+.atenea/
+*.tsbuildinfo
