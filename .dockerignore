@@ -1,0 +1,14 @@
+# Keep secrets, build output and the frontend out of the service image.
+.env
+.env.*
+.shill-me
+node_modules
+**/node_modules
+target
+.anchor
+dist
+app
+!app/package.json
+programs
+.git
+*.log

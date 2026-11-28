@@ -10,6 +10,7 @@ import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { creatorAddress, tokenAddress } from "../shared/addresses.ts";
 import { postUrl, rejectionReasons, walletCode } from "../shared/posts.ts";
 import { client, loadKeypair } from "../scripts/runtime.ts";
+import { health } from "./health.ts";
 
 function required(name: string) {
   const value = process.env[name];
@@ -175,6 +176,7 @@ async function tick() {
         timestamp: new Date().toISOString(), evidenceHash: Buffer.from(decision.evidenceHash).toString("hex"),
       };
       console.log(JSON.stringify(record));
+      if (health.verifier) health.verifier.reviewed += 1;
       await appendLog(record);
     } catch (error) {
       console.error(publicKey.toBase58(), error instanceof Error ? error.message : "Review failed");
@@ -182,12 +184,17 @@ async function tick() {
   }
 }
 
+health.verifier = { lastTickAt: null, lastError: null, reviewed: 0 };
+console.log(`Verifier ${verifier.publicKey.toBase58()} polling every 15 seconds`);
 do {
   try {
     await tick();
+    health.verifier.lastTickAt = new Date().toISOString();
+    health.verifier.lastError = null;
   } catch (error) {
     if (process.argv.includes("--once")) throw error;
-    console.error(error instanceof Error ? error.message : "Unable to fetch pending submissions");
+    health.verifier.lastError = error instanceof Error ? error.message : "Unable to fetch pending submissions";
+    console.error(health.verifier.lastError);
   }
   if (process.argv.includes("--once")) break;
   await delay(15_000);

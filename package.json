@@ -9,12 +9,14 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "npm run dev -w app",
-    "build": "npm run build -w app",
+    "dev": "pnpm --filter shill-me-app dev",
+    "build": "pnpm --filter shill-me-app build",
     "create-mint": "node --env-file-if-exists=.env scripts/create-mint.ts",
     "simulate-trades": "node --env-file-if-exists=.env scripts/simulate-trades.ts",
     "e2e": "node --env-file-if-exists=.env scripts/e2e.ts",
-    "agent": "node --env-file-if-exists=.env agent/index.ts"
+    "agent": "node --env-file-if-exists=.env agent/index.ts",
+    "sponsor": "node --env-file-if-exists=.env agent/sponsor.ts",
+    "service": "node --env-file-if-exists=.env agent/service.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "1.2.2",
@@ -25,7 +27,5 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
-  "overrides": {
-    "@solana/web3.js": "1.99.0"
-  }
+  "packageManager": "pnpm@12.16.1"
 }

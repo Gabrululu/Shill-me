@@ -37,10 +37,10 @@ flowchart LR
 
 ## Setup
 
-Install Rust 1.85 or newer, Agave 4.1.2, and Anchor 1.2.2 using the [Anchor installation guide](https://www.anchor-lang.com/docs/installation). Use Node.js 22.18 or newer. The lockfile pins the Solana JavaScript client to `@solana/web3.js@1.99.0`.
+Install Rust 1.85 or newer, Agave 4.1.2, and Anchor 1.2.2 using the [Anchor installation guide](https://www.anchor-lang.com/docs/installation). Use Node.js 22.18 or newer and pnpm 12 (`corepack enable` picks the version pinned in `package.json`). The workspace overrides pin the Solana JavaScript client to `@solana/web3.js@1.99.0`, and `pnpm-workspace.yaml` keeps dependency install scripts disabled.
 
 ```bash
-npm ci --ignore-scripts
+pnpm install --frozen-lockfile
 anchor build
 cp target/idl/shill_me.json shared/shill_me.json
 cp target/types/shill_me.ts shared/shill_me-idl.ts
@@ -81,7 +81,7 @@ test -f .shill-me/verifier.json || solana-keygen new --outfile .shill-me/verifie
 | `FIRECRAWL_API_KEY` | Sign in and create or copy a key under **API Keys**. [Firecrawl dashboard](https://www.firecrawl.dev/app/api-keys) |
 | `AGENT_LLM_API_KEY` | Open **AI Gateway → API Keys** in Vercel, select **Create key**, and copy the value into this variable. [Vercel AI Gateway authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok) |
 | `AGENT_LLM_MODEL` | Use a `provider/model` identifier available to your AI Gateway team. The template proposes `openai/gpt-4.1-mini`. [Model catalog](https://vercel.com/ai-gateway/models) |
-| `MINT` | Copy the public `mint` value from `.shill-me/devnet.json` after `npm run create-mint`. It is optional for the agent and limits reviews to that mint. |
+| `MINT` | Copy the public `mint` value from `.shill-me/devnet.json` after `pnpm create-mint`. It is optional for the agent and limits reviews to that mint. |
 | `SHILL_ME_AGENT_LOG` | Local JSON output path. The default is `.shill-me/agent-log.json`. |
 
 Keep API keys in the root `.env` and signer files in `.shill-me/`. For the browser, use only the public mint and a browser-safe RPC URL in `app/.env.local`.
@@ -89,8 +89,8 @@ Keep API keys in the root `.env` and signer files in `.shill-me/`. For the brows
 To deploy a **new instance** from a clean checkout, first run `anchor keys sync` to update the program IDs to your locally generated deployment key, rebuild and copy both IDL files again. Deploy with `solana --url devnet --keypair .shill-me/payer.json program deploy target/deploy/shill_me.so --program-id target/deploy/shill_me-keypair.json`. A deployment to the listed Program ID uses its existing deployment key.
 
 ```bash
-npm run create-mint
-npm run simulate-trades
+pnpm create-mint
+pnpm simulate-trades
 ```
 
 The mint script creates the Token-2022 mint and supply, revokes mint authority, and initializes the pool in a single transaction. It writes the public addresses to `.shill-me/devnet.json`. The authority wallet receives inventory for the round-trip demo. The round trip uses two real `transfer_checked` calls and sweeps both accounts inside the same transaction.
@@ -103,18 +103,62 @@ NEXT_PUBLIC_RPC_URL=https://api.devnet.solana.com
 ```
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
 The dashboard can show unswept balances when the RPC supports Token-2022 account scans. Sweep can still collect fees already harvested into the mint when that scan is unavailable.
+
+### Enable Google and Apple sign-in
+
+Create an app in the [Privy dashboard](https://dashboard.privy.io/), enable Google and Apple under **Login Methods**, and allow the origin of your frontend, such as `https://shill-me-dev3pack.gabrululu.chatgpt.site`. For local development, also allow `http://localhost:3000`. Follow Privy's provider-specific setup if Apple requires additional configuration. [Configure login methods](https://docs.privy.io/basics/get-started/dashboard/configure-login-methods)
+
+Set the public App ID in `app/.env.local` and rebuild the frontend. Only the App ID belongs in the browser configuration.
+
+```dotenv
+NEXT_PUBLIC_PRIVY_APP_ID=<public Privy app ID>
+```
+
+Social sign-in creates a Solana account for the creator and lets them confirm submissions in Privy. The organizer still enables that account for the campaign, and the creator needs a small amount of test SOL to send a submission on Devnet. Existing Solana accounts remain supported.
+
+### Creator onboarding
+
+The **Publicar** page walks a creator through four tracked steps: connect, get approved, top up test SOL, submit.
+
+- **Access request link.** The creator types their handle and copies a link to `/campaigns/?creator=<address>&handle=<handle>`. When the organizer opens it with the authority wallet, the approval form is pre-filled. No address is retyped.
+- **Test SOL guidance.** Without a sponsor, a balance below 0.01 SOL shows a copy-address button and the web faucet. Public Devnet no longer serves RPC airdrops (HTTP 410), so the in-page airdrop button appears only against a local validator. With a sponsor this step disappears.
+- **Inline URL checks.** The post link is validated against the supported domains as soon as the field loses focus.
+- **Demo mint by default.** On a Devnet RPC with no `NEXT_PUBLIC_MINT` or `?mint=`, the app opens the public `SHILLDEMO` pool.
+
+## Gasless submissions
+
+Creators can submit without holding SOL. `pnpm sponsor` starts a small HTTP service that acts as fee payer and, in the same transaction, transfers the creator exactly the rent that `submit_post` locks in the submission and URL-claim accounts. The creator signs only `submit_post`; their balance starts and ends at zero. No program change is required.
+
+The service signs only a transaction it rebuilds byte for byte from the submitted URL, campaign and creator, after checking the creator's signature, the canonical post URL and an active creator registration. It simulates before sending and limits each creator to one attempt every 30 seconds and the service to 30 per minute. Abuse is bounded by vetted creators: the program allows one submission per creator per campaign. Each submission costs the sponsor about 0.0032 SOL of rent plus the network fee.
+
+| Variable | Purpose |
+| --- | --- |
+| `SPONSOR_KEYPAIR` | Funded keypair that pays fees and rent. Falls back to `VERIFIER_KEYPAIR`. Use a dedicated, lightly funded key. |
+| `MINT` | Required. The service only sponsors this pool. |
+| `SPONSOR_PORT` | Default `8787`. |
+| `SPONSOR_ALLOWED_ORIGINS` | Comma-separated browser origins for CORS. Default `http://localhost:3000`. |
+
+```bash
+pnpm sponsor
+```
+
+Set `NEXT_PUBLIC_SPONSOR_URL` (for example `http://localhost:8787`) in `app/.env.local`. When the sponsor responds, the **Publicar** page drops the test SOL step. When it is unset or unreachable, the page falls back to the self-paid flow with the one-click Devnet top-up.
+
+## Languages
+
+The interface ships in Spanish and English. It follows `?lang=es|en`, then the visitor's saved choice, then the browser language, and the header has an ES/EN switch. Strings live in `app/lib/messages.ts`; the `es` dictionary defines the keys and TypeScript requires every key in `en`.
 
 ## Run the verifier
 
 Set `FIRECRAWL_API_KEY`, `AGENT_LLM_API_KEY` (Vercel AI Gateway), `AGENT_LLM_MODEL` (`provider/model`), `VERIFIER_KEYPAIR`, `RPC_URL` and optionally `MINT` in `.env`.
 
 ```bash
-npm run agent          # polls every 15 seconds
-npm run agent -- --once
+pnpm agent          # polls every 15 seconds
+pnpm agent --once
 ```
 
 1. The agent fetches Pending submissions with an Anchor `.all()` memcmp filter. It checks the configured verifier, pool, campaign and creator.
@@ -147,7 +191,7 @@ solana-test-validator --ledger .shill-me/test-ledger \
   --bpf-program J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF target/deploy/shill_me.so
 
 # Terminal 2
-RPC_URL=http://127.0.0.1:8899 npm run e2e
+RPC_URL=http://127.0.0.1:8899 pnpm e2e
 ```
 
 The dashboard’s **Try withdraw as authority** runs a real RPC simulation of a Token-2022 transfer. The failure is expected, and the wallet sends no transaction. **Simulate trading** emulates trade flow with two real wallet transfers. It does not use a DEX or represent market volume. The E2E script signs controlled attestations with a test verifier to exercise the payout checks. A live editorial review requires API credentials and a published post containing both codes.

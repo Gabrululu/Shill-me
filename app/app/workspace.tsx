@@ -1,48 +1,77 @@
 "use client";
 
 import { useAnchorWallet, ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
-import { WalletModalProvider, WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { WalletModalProvider, BaseWalletMultiButton as WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
+import { PublicKey } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { rejectionReasons, walletCode } from "../../shared/posts.ts";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { postUrl, walletCode } from "../../shared/posts.ts";
 import { simulateTradesWithWallet } from "../../shared/trades.ts";
 import {
-  amountText, attestTransaction, closeCampaign, configuredMint, createCampaign, endpoint, explorer, netAmount,
-  programId, selectMint, snapshot, submitPost, sweepFees, tryAuthorityWithdrawal, vetCreator, writer,
+  AppError, accessRequestLink, attestTransaction, canAirdrop, closeCampaign, configuredMint, createCampaign, endpoint, explorer, netAmount,
+  programId, requestTestSol, selectMint, setPaused, snapshot, submitLamports, submitPost, sweepFees, tryAuthorityWithdrawal,
+  vetCreator, writer,
 } from "../lib/shill-me";
 import type { Campaign, Row, Snapshot, Submission, Wallet } from "../lib/shill-me";
+import { I18nProvider, useI18n } from "../lib/i18n";
+import type { MessageKey } from "../lib/messages";
 import { Header, Hero } from "./shell";
 import type { ScreenName } from "./shell";
 
 const panel = "rounded-sm border border-border bg-card p-5 sm:p-6";
-const button = "min-h-11 rounded-sm border border-border bg-secondary px-4 py-2 text-sm font-bold hover:border-primary focus-visible:border-primary";
+const button = "min-h-11 rounded-sm border border-border bg-secondary px-4 py-2 text-sm font-bold transition-colors motion-reduce:transition-none hover:border-primary focus-visible:border-primary";
 const primary = "min-h-11 rounded-sm bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:brightness-110";
 const field = "mt-2 w-full rounded-sm border border-input bg-background px-3 py-2 text-base text-foreground";
 
-type Run = (action: () => Promise<{ message: string; tx?: string }>) => Promise<void>;
+function AccessLoading() {
+  const { t } = useI18n();
+  return <p role="status" className="p-5">{t("loadingAccess")}</p>;
+}
+
+const SocialAccount = process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim()
+  ? dynamic(() => import("./social-account"), { loading: () => <AccessLoading /> })
+  : null;
+
+/** Notices keep a message key so they follow a language switch. */
+type Notice = { message: MessageKey; vars?: Record<string, string | number>; tx?: string; failed?: boolean };
+type Run = (action: () => Promise<Omit<Notice, "failed">>) => Promise<void>;
 
 export default function Workspace({ screen }: { screen: ScreenName }) {
   const wallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
   return (
-    <ConnectionProvider endpoint={endpoint}>
-      <WalletProvider wallets={wallets} autoConnect>
-        <WalletModalProvider>
-          <Content screen={screen} />
-        </WalletModalProvider>
-      </WalletProvider>
-    </ConnectionProvider>
+    <I18nProvider>
+      <ConnectionProvider endpoint={endpoint}>
+        <WalletProvider wallets={wallets} autoConnect>
+          <WalletModalProvider>
+            {SocialAccount ? (
+              <SocialAccount>{(account, controls) => <Content screen={screen} account={account} socialControls={controls} />}</SocialAccount>
+            ) : <Content screen={screen} />}
+          </WalletModalProvider>
+        </WalletProvider>
+      </ConnectionProvider>
+    </I18nProvider>
   );
 }
 
-function Content({ screen }: { screen: ScreenName }) {
-  const wallet = useAnchorWallet();
-  const key = wallet?.publicKey ?? null;
+function Content({ screen, account, socialControls }: { screen: ScreenName; account?: Wallet; socialControls?: ReactNode }) {
+  const { t } = useI18n();
+  const existingAccount = useAnchorWallet();
+  const wallet = account ?? existingAccount;
+  const existingControls = <WalletMultiButton labels={{
+    "no-wallet": t("walletConnect"), "has-wallet": t("walletConnect"), connecting: t("walletConnecting"),
+    "copy-address": t("walletCopy"), copied: t("walletCopied"), "change-wallet": t("walletChange"), disconnect: t("walletDisconnect"),
+  }} />;
+  const identity = wallet?.publicKey.toBase58();
+  const key = useMemo(() => identity ? new PublicKey(identity) : null, [identity]);
   const [data, setData] = useState<Snapshot>();
-  const [error, setError] = useState("");
+  const [dataOwner, setDataOwner] = useState<string>();
+  const [error, setError] = useState<MessageKey>();
   const [version, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ message: string; tx?: string; failed?: boolean }>();
+  const [notice, setNotice] = useState<Notice>();
   useEffect(() => {
     if (!configuredMint) return;
     let active = true;
@@ -50,11 +79,12 @@ function Content({ screen }: { screen: ScreenName }) {
       try {
         const value = await snapshot(screen, key);
         if (active) {
-          setError("");
+          setError(undefined);
           setData(value);
+          setDataOwner(key?.toBase58());
         }
-      } catch (reason) {
-        if (active) setError(reason instanceof Error ? reason.message : "Unable to load on-chain data.");
+      } catch {
+        if (active) setError("loadFailed");
       }
     }
     void load();
@@ -69,15 +99,17 @@ function Content({ screen }: { screen: ScreenName }) {
       setNotice(await action());
       refresh((current) => current + 1);
     } catch (reason) {
-      setNotice({ message: reason instanceof Error ? reason.message : "Transaction failed.", failed: true });
+      const failure = actionError(reason);
+      setNotice({ ...failure, failed: true });
     } finally {
       setBusy(false);
     }
   }, []);
   const isAuthority = !!(wallet && data?.pool.authority.equals(wallet.publicKey));
+  const signIn = socialControls ?? existingControls;
   return (
     <>
-      <Header screen={screen}><WalletMultiButton /></Header>
+      <Header screen={screen}>{socialControls}{!account && existingControls}</Header>
       {screen === "dashboard" && <Hero />}
       <main className="mx-auto max-w-7xl space-y-6 px-5 py-8 md:py-10">
         {screen !== "dashboard" && <PageTitle screen={screen} />}
@@ -88,44 +120,63 @@ function Content({ screen }: { screen: ScreenName }) {
             try {
               selectMint(String(form.get("mint")));
             } catch {
-              setError("Enter a valid Solana mint address.");
+              setError("mintInvalid");
             }
           }}>
-            <div className="flex-1 basis-64"><Field label="Connect an initialized Shill me mint" name="mint" maxLength={44} /></div>
-            <button className={primary}>Connect pool</button>
+            <div className="flex-1 basis-64"><Field label={t("mintLabel")} name="mint" maxLength={44} /></div>
+            <button className={primary}>{t("mintUse")}</button>
           </form>
         )}
-        {configuredMint && !data && !error && <p role="status" className="text-muted-foreground">Reading the pool from Solana…</p>}
-        {error && <p role="alert" className={panel + " text-destructive"}>{error}</p>}
+        {configuredMint && (!data || (screen === "creator" && dataOwner !== identity)) && !error && <p role="status" className="text-muted-foreground">{t("loadingData")}</p>}
+        {error && <div className={panel + " space-y-3"}>
+          <p role="alert" className="text-destructive">{t(error)}</p>
+          {configuredMint && <button className={button} type="button" onClick={() => refresh((current) => current + 1)}>{t("retry")}</button>}
+        </div>}
         {notice && (
           <div role="status" className={panel + (notice.failed ? " border-destructive/60" : " border-primary/60")}>
-            {notice.message}{notice.tx && <> <a className="text-primary underline" href={explorer("tx", notice.tx)} target="_blank" rel="noreferrer">View transaction</a></>}
+            {t(notice.message, notice.vars)}{notice.tx && <> <a className="text-primary underline" href={explorer("tx", notice.tx)} target="_blank" rel="noreferrer">{t("receipt")}</a></>}
           </div>
         )}
         {screen === "dashboard" && <Dashboard data={data} wallet={wallet} busy={busy} run={run} />}
-        {screen === "campaigns" && data && <Campaigns data={data} wallet={wallet} isAuthority={isAuthority} busy={busy} run={run} />}
-        {screen === "creator" && data && <Creator data={data} wallet={wallet} busy={busy} run={run} />}
+        {screen === "campaigns" && data && <Campaigns data={data} wallet={wallet} isAuthority={isAuthority} busy={busy} run={run} signIn={signIn} />}
+        {screen === "creator" && data && dataOwner === identity && <Creator data={data} wallet={wallet} busy={busy} run={run} signIn={signIn} />}
         {screen === "agent" && data && <AgentLog data={data} />}
       </main>
       <footer className="mx-auto flex max-w-7xl items-center justify-between border-t border-border px-5 py-6 text-sm text-muted-foreground">
-        <span>Shill me · Solana devnet</span>
-        <Address value={programId.toBase58()}>Program on Explorer</Address>
+        <span>Shill me · {t("testMode")}</span>
+        <Address value={programId.toBase58()}>{t("footerProgram")}</Address>
       </footer>
     </>
   );
 }
 
+function actionError(reason: unknown): Pick<Notice, "message" | "vars"> {
+  if (reason instanceof AppError) return { message: reason.key, vars: reason.vars };
+  if (!(reason instanceof Error)) return { message: "actionFailed" };
+  const detail = reason.message;
+  const known: [RegExp, MessageKey][] = [
+    [/reject|cancel|denied/i, "cancelled"],
+    [/airdrop|429|Too Many|rate/i, "airdropBusy"],
+    [/insufficient|lamports/i, "needsSol"],
+    [/already in use/i, "alreadySubmitted"],
+    [/https|specific post URL|Invalid URL/i, "urlInvalid"],
+    [/deadline|expired|closed/i, "campaignEnded"],
+  ];
+  return { message: known.find(([pattern]) => pattern.test(detail))?.[1] ?? "actionFailed" };
+}
+
 function PageTitle({ screen }: { screen: ScreenName }) {
-  const words = {
-    dashboard: ["Dashboard", ""],
-    campaigns: ["Campaigns", "View reserved budgets and the payout promised for each verified post."],
-    creator: ["Creator", "Submit a published post and track its review and payout."],
-    agent: ["Agent log", "On-chain review decisions and their verifier transactions."],
-  }[screen];
+  const { t } = useI18n();
+  const words = ({
+    dashboard: ["navHome", "navHome"],
+    campaigns: ["campaignsTitle", "campaignsLead"],
+    creator: ["creatorTitle", "creatorLead"],
+    agent: ["agentTitle", "agentLead"],
+  } as Record<ScreenName, [MessageKey, MessageKey]>)[screen];
   return (
     <div className="pb-3">
-      <h1 className="font-display text-5xl tracking-tight md:text-6xl">{words[0]}</h1>
-      <p className="mt-3 text-muted-foreground">{words[1]}</p>
+      <h1 className="font-display text-5xl tracking-tight md:text-6xl">{t(words[0])}</h1>
+      <p className="mt-3 text-muted-foreground">{t(words[1])}</p>
     </div>
   );
 }
@@ -135,104 +186,140 @@ function Address({ value, children }: { value: string; children?: ReactNode }) {
 }
 
 function Dashboard({ data, wallet, busy, run }: { data?: Snapshot; wallet?: Wallet; busy: boolean; run: Run }) {
+  const { t, amount, lang } = useI18n();
   const stats = [
-    ["Fees accrued", data?.pending, "Awaiting sweep"],
-    ["Treasury balance", data?.treasury, "Controlled by the pool PDA"],
-    ["Reserved", data?.pool.reserved, "Committed to open campaigns"],
-    ["Paid to creators", data?.pool.totalPaid, "Gross payout total"],
+    ["statPending", data?.pending, "statPendingNote"],
+    ["statTreasury", data?.treasury, "statTreasuryNote"],
+    ["statReserved", data?.pool.reserved, "statReservedNote"],
+    ["statPaid", data?.pool.totalPaid, "statPaidNote"],
   ] as const;
   return (
     <>
-      <div className="flex flex-wrap gap-3">
-        <button type="button" className={primary} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
-          const result = await simulateTradesWithWallet(writer(wallet), wallet.publicKey, data.mint);
-          return { message: `Round-trip transfers generated ${amountText(BigInt(result.generatedFees), data.decimals)} SHILL in fees and swept them to the treasury.`, tx: result.signature };
-        })}>Simulate trading</button>
-        <button type="button" className={button} disabled={!data || !wallet || busy} onClick={() => wallet && void run(async () => ({
-          message: "Fees swept to the pool treasury.", tx: await sweepFees(wallet),
-        }))}>Sweep fees</button>
-        <button type="button" className={button + " border-destructive/60 text-destructive"} disabled={!data || busy} onClick={() => data && void run(async () => ({
-          message: await tryAuthorityWithdrawal(data),
-        }))}>Try withdraw as authority</button>
-      </div>
-      {!wallet && data && <p className="text-sm text-muted-foreground">Connect a wallet to sweep fees. Simulated trades use the connected wallet’s SHILL inventory.</p>}
-      <section aria-label="Treasury metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label={t("statSummary")} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map(([title, value, note], index) => (
           <article key={title} className={panel + (index === 0 ? " border-primary/40 bg-primary/5" : "")}>
-            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground">{title}</h2>
-            <p className={`mt-3 break-all font-display text-4xl ${index === 0 ? "text-primary" : ""}`}>
-              {value == null ? "—" : amountText(value, data!.decimals)}
+            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground">{t(title)}</h2>
+            <p className={`mt-3 break-all font-mono tabular-nums text-3xl ${index === 0 ? "text-primary" : ""}`}>
+              {value == null ? "—" : amount(value, data!.decimals)}
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">{value === null ? "RPC omits fee sources" : `SHILL · ${note}`}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{value === null ? t("statUnavailable") : `${t("testShill")} · ${t(note)}`}</p>
           </article>
         ))}
       </section>
+      <details className={panel}>
+        <summary className="cursor-pointer font-semibold">{t("technical")}</summary>
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className={primary} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
+              const result = await simulateTradesWithWallet(writer(wallet), wallet.publicKey, data.mint);
+              return { message: "simulated", vars: { amount: amount(BigInt(result.generatedFees), data.decimals) }, tx: result.signature };
+            })}>{t("simulateTrades")}</button>
+            <button type="button" className={button} disabled={!data || !wallet || busy} onClick={() => wallet && void run(async () => ({
+              message: "swept", tx: await sweepFees(wallet),
+            }))}>{t("sweep")}</button>
+            <button type="button" className={button + " border-destructive/60 text-destructive"} disabled={!data || busy} onClick={() => data && void run(async () => {
+              await tryAuthorityWithdrawal(data);
+              return { message: "guardWorks" };
+            })}>{t("testGuard")}</button>
+          </div>
+          {!wallet && data && <p className="text-sm text-muted-foreground">{t("sweepHint")}</p>}
+        </div>
+      </details>
       {data && (
-        <section className={panel}>
-          <h2 className="font-display text-2xl">Pool accounts</h2>
-          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-[9rem_1fr]">
+        <details className={panel}>
+          <summary className="cursor-pointer font-semibold">{t("addresses")}</summary>
+          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-[11rem_1fr]">
             <dt className="text-muted-foreground">Mint</dt><dd><Address value={data.mint.toBase58()} /></dd>
-            <dt className="text-muted-foreground">Pool PDA</dt><dd><Address value={data.address.toBase58()} /></dd>
-            <dt className="text-muted-foreground">Treasury ATA</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
-            <dt className="text-muted-foreground">Verifier</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
-            <dt className="text-muted-foreground">Transfer fee</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toFixed(2)}% · max {amountText(data.fee.maximumFee, data.decimals)} SHILL</dd>
-            <dt className="text-muted-foreground">Fees swept</dt><dd>{amountText(data.pool.totalSwept, data.decimals)} SHILL</dd>
-            <dt className="text-muted-foreground">Pool status</dt><dd>{data.pool.paused ? "Paused" : "Active"}</dd>
+            <dt className="text-muted-foreground">Pool (PDA)</dt><dd><Address value={data.address.toBase58()} /></dd>
+            <dt className="text-muted-foreground">{t("treasuryAta")}</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
+            <dt className="text-muted-foreground">{t("verifier")}</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
+            <dt className="text-muted-foreground">{t("transferFee")}</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toLocaleString(lang, { minimumFractionDigits: 2 })} % · {t("feeMax")} {amount(data.fee.maximumFee, data.decimals)} SHILL</dd>
+            <dt className="text-muted-foreground">{t("feesSwept")}</dt><dd>{amount(data.pool.totalSwept, data.decimals)} SHILL</dd>
+            <dt className="text-muted-foreground">{t("status")}</dt><dd>{t(data.pool.paused ? "paused" : "active")}</dd>
           </dl>
-        </section>
+        </details>
       )}
     </>
   );
 }
 
-function Field({ label, name, type = "text", maxLength, inputMode, placeholder }: {
-  label: string; name: string; type?: string; maxLength?: number; inputMode?: "decimal" | "numeric"; placeholder?: string;
+function Field({ label, name, type = "text", maxLength, inputMode, placeholder, defaultValue }: {
+  label: string; name: string; type?: string; maxLength?: number; inputMode?: "decimal" | "numeric"; placeholder?: string; defaultValue?: string;
 }) {
-  return <label className="text-sm font-semibold">{label}<input className={field} required name={name} type={type} maxLength={maxLength} inputMode={inputMode} placeholder={placeholder} /></label>;
+  return <label className="block text-sm font-semibold">{label}<input className={field} required name={name} type={type} maxLength={maxLength} inputMode={inputMode} placeholder={placeholder} defaultValue={defaultValue} /></label>;
 }
 
-function formAction(event: FormEvent<HTMLFormElement>, run: Run, execute: (form: FormData) => Promise<string>, message: string) {
+/** Reads a creator access request (`?creator=&handle=`) shared by a creator. */
+function accessRequest() {
+  const query = new URLSearchParams(location.search);
+  const creator = query.get("creator");
+  if (!creator) return null;
+  try {
+    return { creator: new PublicKey(creator).toBase58(), handle: (query.get("handle") ?? "").slice(0, 32) };
+  } catch {
+    return null;
+  }
+}
+
+function formAction(event: FormEvent<HTMLFormElement>, run: Run, execute: (form: FormData) => Promise<string>, message: MessageKey) {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
   void run(async () => ({ message, tx: await execute(form) }));
 }
 
-function Campaigns({ data, wallet, isAuthority, busy, run }: { data: Snapshot; wallet?: Wallet; isAuthority: boolean; busy: boolean; run: Run }) {
+function Campaigns({ data, wallet, isAuthority, busy, run, signIn }: { data: Snapshot; wallet?: Wallet; isAuthority: boolean; busy: boolean; run: Run; signIn: ReactNode }) {
+  const { t, amount } = useI18n();
   const available = data.treasury - BigInt(data.pool.reserved.toString());
+  const [request] = useState(accessRequest);
   return (
     <>
-      {isAuthority && wallet && (
-        <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
-          <form className={panel + " space-y-4"} onSubmit={(event) => formAction(event, run, (form) => createCampaign(wallet, form, data.decimals), "Campaign budget reserved.")}>
-            <h2 className="font-display text-2xl">Create campaign</h2>
-            <p className="text-sm text-muted-foreground">{amountText(available, data.decimals)} SHILL available to reserve.</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Campaign code" name="code" maxLength={16} placeholder="SHILL2026" />
-              <Field label="Budget in SHILL" name="budget" inputMode="decimal" />
-              <Field label="Gross payout per post" name="payout" inputMode="decimal" />
-              <Field label="Maximum paid posts" name="max" inputMode="numeric" />
-              <Field label="Deadline in your local time" name="deadline" type="datetime-local" />
-            </div>
-            <button className={primary} disabled={busy || data.pool.paused}>Reserve budget</button>
-          </form>
-          <form className={panel + " space-y-4"} onSubmit={(event) => formAction(event, run, (form) => vetCreator(wallet, form), "Creator added to the pool.")}>
-            <h2 className="font-display text-2xl">Vet a creator</h2>
-            <div className="grid gap-4">
-              <Field label="Creator wallet" name="wallet" maxLength={44} />
-              <Field label="Publishing handle" name="handle" maxLength={32} placeholder="@handle" />
-            </div>
-            <button className={button} disabled={busy}>Vet creator</button>
-          </form>
+      {request && !isAuthority && (
+        <div className={panel + " space-y-3 border-primary/60"}>
+          <p>{t("accessRequestFrom", { who: request.handle || request.creator.slice(0, 8) + "…" })}</p>
+          {!wallet ? signIn : <p className="text-sm text-muted-foreground">{t("wrongOrganizer")}</p>}
         </div>
       )}
+      {isAuthority && wallet && (
+        <>
+          <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
+            <form className={panel + " space-y-4"} onSubmit={(event) => formAction(event, run, (form) => createCampaign(wallet, form, data.decimals), "reserved")}>
+              <h2 className="font-display text-2xl">{t("createCampaign")}</h2>
+              <p className="text-sm text-muted-foreground">{t("availableForCampaigns", { amount: amount(available, data.decimals) })}</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={t("fieldCode")} name="code" maxLength={16} placeholder="SHILL2026" />
+                <Field label={t("fieldBudget")} name="budget" inputMode="decimal" />
+                <Field label={t("fieldPayout")} name="payout" inputMode="decimal" />
+                <Field label={t("fieldMax")} name="max" inputMode="numeric" />
+                <Field label={t("fieldDeadline")} name="deadline" type="datetime-local" />
+              </div>
+              <button className={primary} disabled={busy || data.pool.paused}>{t("reserveBudget")}</button>
+            </form>
+            <form id="habilitar" className={panel + " space-y-4 scroll-mt-6" + (request ? " border-primary" : "")} onSubmit={(event) => formAction(event, run, (form) => vetCreator(wallet, form), "vetted")}>
+              <h2 className="font-display text-2xl">{t("vetTitle")}</h2>
+              {request && <p className="text-sm text-primary">{t("vetPrefilled")}</p>}
+              <div className="grid gap-4">
+                <Field label={t("fieldCreatorWallet")} name="wallet" maxLength={44} defaultValue={request?.creator} />
+                <Field label={t("fieldHandle")} name="handle" maxLength={32} placeholder="@handle" defaultValue={request?.handle} />
+              </div>
+              <button className={button} disabled={busy}>{t("vetButton")}</button>
+            </form>
+          </div>
+          <div className={panel + " flex flex-wrap items-center justify-between gap-3"}>
+            <p>{t("status")}: <strong>{t(data.pool.paused ? "paused" : "active")}</strong></p>
+            <button type="button" className={button} disabled={busy} onClick={() => void run(async () => ({
+              message: data.pool.paused ? "resumedNotice" : "pausedNotice", tx: await setPaused(wallet, !data.pool.paused),
+            }))}>{t(data.pool.paused ? "resumeButton" : "pauseButton")}</button>
+          </div>
+        </>
+      )}
       <div className="grid gap-4 xl:grid-cols-2">
-        {!data.campaigns.length && <p className={panel}>There are no campaigns for this pool yet.</p>}
+        {!data.campaigns.length && <p className={panel}>{t("noCampaigns")}</p>}
         {data.campaigns.map((campaign) => (
           <CampaignCard key={campaign.publicKey.toBase58()} data={data} campaign={campaign}>
             {isAuthority && wallet && campaign.account.status.open && (
               <button type="button" className={button} disabled={busy} onClick={() => void run(async () => ({
-                message: "Campaign closed and remaining reservation released.", tx: await closeCampaign(wallet, campaign.publicKey),
-              }))}>Close campaign</button>
+                message: "closedNotice", tx: await closeCampaign(wallet, campaign.publicKey),
+              }))}>{t("closeCampaign")}</button>
             )}
           </CampaignCard>
         ))}
@@ -241,60 +328,235 @@ function Campaigns({ data, wallet, isAuthority, busy, run }: { data: Snapshot; w
   );
 }
 
+function acceptsPosts(campaign: Campaign, paused: boolean) {
+  return !paused && Boolean(campaign.status.open) && campaign.deadline.toNumber() * 1000 > Date.now()
+    && campaign.paidCount.lt(campaign.maxPosts)
+    && campaign.paidAmount.add(campaign.payoutPerPost).lte(campaign.budget);
+}
+
+const campaignInstructions = (code: string): MessageKey => code === "SHILLDEMO" ? "demoInstructions" : "defaultInstructions";
+
 function CampaignCard({ data, campaign, children }: { data: Snapshot; campaign: Row<Campaign>; children?: ReactNode }) {
+  const { t, amount, date } = useI18n();
   const c = campaign.account;
   const ends = new Date(c.deadline.toNumber() * 1000);
-  const phase = c.status.closed ? "Closed" : ends.getTime() <= Date.now() ? "Expired" : "Open";
-  const unit = (value: typeof c.budget | bigint) => amountText(value, data.decimals) + " SHILL";
+  const open = acceptsPosts(c, data.pool.paused);
+  const phase: MessageKey = c.status.closed ? "phaseClosed" : ends.getTime() <= Date.now() ? "phaseExpired" :
+    data.pool.paused ? "phasePaused" : open ? "phaseOpen" : "phaseFull";
+  const unit = (value: typeof c.budget | bigint) => amount(value, data.decimals) + " SHILL";
   return (
     <article className={panel + " space-y-4"}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-3xl"><Address value={campaign.publicKey.toBase58()}>{c.code}</Address></h2>
-        <span className="rounded-sm border border-border px-2 py-1 text-sm">{phase}</span>
+        <h2 className="font-display text-3xl">{c.code}</h2>
+        <span className="rounded-sm border border-border px-2 py-1 text-sm">{t(phase)}</span>
       </div>
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-        <div><dt className="text-sm text-muted-foreground">Budget</dt><dd>{unit(c.budget)}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Gross per post</dt><dd>{unit(c.payoutPerPost)}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Net at current fee</dt><dd>{unit(netAmount(c.payoutPerPost, data.fee))}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Posts paid</dt><dd>{c.paidCount.toString()} / {c.maxPosts.toString()}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Deadline</dt><dd><time dateTime={ends.toISOString()}>{ends.toLocaleString()}</time></dd></div>
-      </dl>
+      <div>
+        <p className="font-mono text-2xl text-primary tabular-nums">{unit(netAmount(c.payoutPerPost, data.fee))} {t("testSuffix")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("payoutNote")}</p>
+      </div>
+      <p>{t(campaignInstructions(c.code))} {t("bothCodes")}</p>
+      <p className="text-sm text-muted-foreground">{t("submitBefore")} <time dateTime={ends.toISOString()}>{date(ends)}</time></p>
+      {open && <Link href={`/creator/?campaign=${campaign.publicKey.toBase58()}`} className={primary + " inline-flex items-center"}>{t("participate")}</Link>}
+      <details className="text-sm">
+        <summary className="cursor-pointer font-semibold">{t("budgetDetails")}</summary>
+        <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div><dt>{t("budget")}</dt><dd className="font-mono tabular-nums">{unit(c.budget)}</dd></div>
+          <div><dt>{t("grossPayout")}</dt><dd className="font-mono tabular-nums">{unit(c.payoutPerPost)}</dd></div>
+          <div><dt>{t("paidPosts")}</dt><dd className="font-mono tabular-nums">{c.paidCount.toString()} {t("of")} {c.maxPosts.toString()}</dd></div>
+        </dl>
+        <p className="mt-3"><Address value={campaign.publicKey.toBase58()}>{t("campaignOnChain")}</Address></p>
+      </details>
       {children}
     </article>
   );
 }
 
-function Creator({ data, wallet, busy, run }: { data: Snapshot; wallet?: Wallet; busy: boolean; run: Run }) {
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const { t } = useI18n();
+  const [feedback, setFeedback] = useState<MessageKey>();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback("copied");
+    } catch {
+      setFeedback("copyManually");
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className={button} onClick={() => void copy()}>{label}</button>
+      <span role="status" className="text-sm text-muted-foreground">{feedback && t(feedback)}</span>
+    </div>
+  );
+}
+
+function Steps({ items }: { items: { title: MessageKey; description: MessageKey; done: boolean }[] }) {
+  const { t } = useI18n();
+  const current = items.findIndex((item) => !item.done);
+  return (
+    <ol aria-label={t("progress")} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {items.map((item, index) => {
+        const state = item.done ? "done" : index === current ? "current" : "todo";
+        return (
+          <li key={item.title} aria-current={state === "current" ? "step" : undefined}
+            className={`rounded-sm border p-4 ${state === "current" ? "border-primary bg-primary/5" : "border-border"} ${state === "todo" ? "opacity-60" : ""}`}>
+            <p className={`font-mono text-xs uppercase ${state === "done" ? "text-success" : state === "current" ? "text-primary" : "text-muted-foreground"}`}>
+              {state === "done" ? t("done") : t("step", { n: index + 1 })}
+            </p>
+            <h3 className="mt-1 text-base font-bold normal-case">{t(item.title)}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{t(item.description)}</p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function AccessRequest({ wallet }: { wallet: Wallet }) {
+  const { t } = useI18n();
+  const [handle, setHandle] = useState("");
+  const clean = handle.trim();
+  const address = wallet.publicKey.toBase58();
+  return (
+    <div className="space-y-3">
+      <p>{t("accessBody")}</p>
+      <label className="block text-sm font-semibold">{t("yourHandle")}
+        <input className={field} value={handle} maxLength={32} placeholder="@handle" autoComplete="nickname"
+          onChange={(event) => setHandle(event.target.value)} />
+      </label>
+      {clean ? <CopyButton key={clean} value={accessRequestLink(wallet.publicKey, clean)} label={t("copyRequest")} />
+        : <p className="text-sm text-muted-foreground">{t("requestHint")}</p>}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted-foreground">{t("sendAddressInstead")}</summary>
+        <p className="mt-2 break-all font-mono">{address}</p>
+        <div className="mt-2"><CopyButton key={address} value={address} label={t("copyAddress")} /></div>
+      </details>
+      <p className="text-sm text-muted-foreground">{t("autoAdvance")}</p>
+    </div>
+  );
+}
+
+function TestSol({ wallet, busy, run }: { wallet: Wallet; busy: boolean; run: Run }) {
+  const { t } = useI18n();
+  const address = wallet.publicKey.toBase58();
+  return (
+    <div className="space-y-3">
+      <p>{t("solBody")}</p>
+      {canAirdrop ? (
+        <button type="button" className={primary} disabled={busy} onClick={() => void run(async () => ({
+          message: "toppedUp", tx: await requestTestSol(wallet.publicKey),
+        }))}>{t(busy ? "toppingUp" : "topUp")}</button>
+      ) : (
+        <ol className="list-decimal space-y-3 pl-5 text-sm">
+          <li><CopyButton value={address} label={t("copyAddress")} /></li>
+          <li><a href="https://faucet.solana.com/" target="_blank" rel="noreferrer" className={primary + " inline-flex items-center"}>{t("openFaucet")}</a></li>
+          <li>{t("faucetReturn")}</li>
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function urlProblem(value: string): MessageKey | undefined {
+  if (!value.trim()) return undefined;
+  try {
+    postUrl(value);
+    return undefined;
+  } catch (reason) {
+    let parsed: URL;
+    try {
+      parsed = new URL(value.trim());
+    } catch {
+      return "urlNeedsFull";
+    }
+    if (parsed.protocol !== "https:") return "urlNeedsHttps";
+    if (reason instanceof Error && /specific|200/.test(reason.message)) return "urlNeedsPost";
+    return "urlUnsupported";
+  }
+}
+
+function PostUrlField() {
+  const { t } = useI18n();
+  const [hint, setHint] = useState<MessageKey>();
+  return (
+    <label className="block text-sm font-semibold">{t("postLink")}
+      <input className={field + (hint ? " border-destructive" : "")} required name="url" type="url" maxLength={200} placeholder="https://dev.to/..."
+        aria-invalid={hint ? true : undefined} aria-describedby={hint ? "url-hint" : undefined}
+        onBlur={(event) => setHint(urlProblem(event.currentTarget.value))}
+        onInput={(event) => { if (hint) setHint(urlProblem(event.currentTarget.value)); }} />
+      {hint && <span id="url-hint" role="alert" className="mt-2 block text-sm font-normal text-destructive">{t(hint)}</span>}
+    </label>
+  );
+}
+
+function Creator({ data, wallet, busy, run, signIn }: { data: Snapshot; wallet?: Wallet; busy: boolean; run: Run; signIn: ReactNode }) {
+  const { t, amount } = useI18n();
+  const [selected, setSelected] = useState(() => new URLSearchParams(location.search).get("campaign") ?? "");
   const submitted = new Set(data.submissions.map((row) => row.account.campaign.toBase58()));
-  const open = data.campaigns.filter(({ publicKey, account }) => account.status.open
-    && account.deadline.toNumber() * 1000 > Date.now() && !submitted.has(publicKey.toBase58()));
+  const open = data.campaigns.filter(({ publicKey, account }) => acceptsPosts(account, data.pool.paused)
+    && !submitted.has(publicKey.toBase58()));
+  const campaign = open.find((row) => row.publicKey.toBase58() === selected) ?? open[0];
+  const address = wallet?.publicKey.toBase58();
+  const code = address ? walletCode(address) : undefined;
+  const codes = campaign && code ? t("codesText", { campaign: campaign.account.code, code }) : undefined;
+  // A sponsor pays the network fee and rent, so the creator never needs SOL.
+  const funded = data.sponsored || data.lamports === null || data.lamports >= submitLamports;
+  const ready = !!wallet && data.vetted && funded;
+  const steps: { title: MessageKey; description: MessageKey; done: boolean }[] = [
+    { title: "stepConnect", description: "stepConnectBody", done: !!wallet },
+    { title: "stepAccess", description: "stepAccessBody", done: !!wallet && data.vetted },
+    ...(data.sponsored ? [] : [{ title: "stepSol" as const, description: "stepSolBody" as const, done: ready }]),
+    { title: "stepPost", description: data.sponsored ? "stepPostGasless" : "stepPostBody", done: ready && data.submissions.length > 0 },
+  ];
+
   return (
     <>
-      <section className={panel}>
-        <h2 className="font-display text-2xl">Submit a post</h2>
-        {!wallet && <p className="mt-3 text-muted-foreground">Connect your creator wallet to submit or view your posts.</p>}
-        {wallet && !data.vetted && <p className="mt-3 text-muted-foreground">Your wallet needs approval from this pool’s authority before you can submit.</p>}
-        {wallet && data.vetted && (
-          <form className="mt-3 space-y-4" onSubmit={(event) => formAction(event, run, (form) => submitPost(wallet, form), "Post submitted for review.")}>
-            <p className="text-muted-foreground">Include the campaign code and your wallet code <code className="text-primary">{walletCode(wallet.publicKey.toBase58())}</code> in the published post.</p>
-            <p className="text-sm text-muted-foreground">Supported sources include dev.to, Hashnode, Substack, GitHub Gist and X where available.</p>
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="text-sm font-semibold">Campaign
-                <select className={field} name="campaign" required disabled={!open.length} defaultValue="">
-                  <option value="" disabled>{open.length ? "Choose a campaign" : "No eligible open campaigns"}</option>
-                  {open.map(({ publicKey, account }) => <option key={publicKey.toBase58()} value={publicKey.toBase58()}>{account.code}</option>)}
-                </select>
-              </label>
-              <Field label="Published post URL" name="url" type="url" maxLength={200} placeholder="https://dev.to/..." />
+      <section aria-label={t("stepsLabel")} className={panel + " space-y-5"}>
+        <Steps items={steps} />
+        {!wallet && <div className="space-y-3"><p>{t("connectPrompt")}</p>{signIn}</div>}
+        {wallet && !data.vetted && <AccessRequest wallet={wallet} />}
+        {wallet && data.vetted && !funded && <TestSol wallet={wallet} busy={busy} run={run} />}
+      </section>
+      <section className={panel + " space-y-4"}>
+        <h2 className="font-display text-2xl">{t("preparePost")}</h2>
+        <form className="space-y-4" onSubmit={(event) => {
+          event.preventDefault();
+          if (!wallet || !ready) return;
+          formAction(event, run, (form) => submitPost(wallet, form), "submitted");
+        }}>
+          <label className="block text-sm font-semibold">{t("campaign")}
+            <select className={field} name="campaign" required disabled={!open.length}
+              value={campaign?.publicKey.toBase58() ?? ""} onChange={(event) => setSelected(event.target.value)}>
+              {!open.length && <option value="">{t("noOpenCampaigns")}</option>}
+              {open.map(({ publicKey, account }) => <option key={publicKey.toBase58()} value={publicKey.toBase58()}>{account.code}</option>)}
+            </select>
+          </label>
+          {campaign && (
+            <div className="space-y-2 rounded-sm border border-border bg-background p-4">
+              <p><span className="font-mono font-semibold tabular-nums">{amount(netAmount(campaign.account.payoutPerPost, data.fee), data.decimals)} {t("testShill")}</span> {t("ifApproved")}</p>
+              <p className="text-sm">{t(campaignInstructions(campaign.account.code))}</p>
+              <p className="text-sm">{t("campaignCode")} <code className="text-primary">{campaign.account.code}</code></p>
+              {code ? <p className="text-sm">{t("myCode")} <code className="text-primary">{code}</code></p>
+                : <p className="text-sm text-muted-foreground">{t("codeAfterConnect")}</p>}
+              {codes && <CopyButton key={codes} value={codes} label={t("copyCodes")} />}
+              <p className="text-sm text-muted-foreground">{t("supportedSites")}</p>
             </div>
-            <button className={primary} disabled={busy || !open.length || data.pool.paused}>Submit post</button>
-          </form>
-        )}
+          )}
+          {ready && campaign && (
+            <>
+              <PostUrlField />
+              <p className="text-sm text-muted-foreground">{t("confirmHint")}{data.sponsored && <> {t("gaslessHint")}</>}</p>
+              <button type="submit" className={primary} disabled={busy}>{t(busy ? "submitting" : "submit")}</button>
+            </>
+          )}
+          {wallet && !ready && campaign && <p className="text-sm text-muted-foreground">{t("completeSteps")}</p>}
+        </form>
       </section>
       {wallet && (
         <section className="space-y-3">
-          <h2 className="font-display text-2xl">Your submissions</h2>
-          {!data.submissions.length && <p className="text-muted-foreground">No submissions yet.</p>}
+          <h2 className="font-display text-2xl">{t("myPosts")}</h2>
+          {!data.submissions.length && <p className="text-muted-foreground">{t("noPosts")}</p>}
+          {data.submissions.some((row) => row.account.status.pending) && <p className="text-sm text-muted-foreground">{t("pendingRefresh")}</p>}
           {data.submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} campaigns={data.campaigns} />)}
         </section>
       )}
@@ -303,15 +565,21 @@ function Creator({ data, wallet, busy, run }: { data: Snapshot; wallet?: Wallet;
 }
 
 function AgentLog({ data }: { data: Snapshot }) {
+  const { t } = useI18n();
   return (
     <section className="space-y-3">
-      {!data.submissions.length && <p className={panel}>There are no verified decisions for this pool yet.</p>}
+      {!data.submissions.length && <p className={panel}>{t("noReviews")}</p>}
       {data.submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} campaigns={data.campaigns} />)}
     </section>
   );
 }
 
+const reasons: Record<number, MessageKey> = {
+  1: "reason1", 2: "reason2", 3: "reason3", 4: "reason4", 5: "reason5", 6: "reason6", 7: "reason7",
+};
+
 function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campaign>[] }) {
+  const { t } = useI18n();
   const entry = row.account;
   const campaign = campaigns.find(({ publicKey }) => publicKey.equals(entry.campaign))?.account;
   const [tx, setTx] = useState<string | null>(null);
@@ -324,20 +592,20 @@ function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campa
     void attestTransaction(publicKey).then((signature) => { if (active) setTx(signature); }).catch(() => {});
     return () => { active = false; };
   }, [reviewed, publicKey]);
-  const status = entry.status.paid ? "Paid" : entry.status.rejected ? "Rejected" : "Pending";
-  const reason = entry.status.paid ? "Approved by the verifier" : rejectionReasons[entry.reasonCode] ?? "Rejected by the verifier";
+  const status: MessageKey = entry.status.paid ? "statusPaid" : entry.status.rejected ? "statusRejected" : "statusPending";
+  const reason = entry.status.rejected ? reasons[entry.reasonCode] ?? "reasonOther" : null;
   return (
     <article className={panel + " space-y-2"}>
       <div className="flex flex-wrap justify-between gap-2">
-        <h3 className="font-semibold">{campaign?.code ?? "Campaign"}</h3>
-        <span className={status === "Paid" ? "text-success" : status === "Rejected" ? "text-destructive" : "text-primary"}>{status}</span>
+        <h3 className="font-semibold">{campaign?.code ?? t("campaign")}</h3>
+        <span className={entry.status.paid ? "text-success" : entry.status.rejected ? "text-destructive" : "text-primary"}>{t(status)}</span>
       </div>
       <p className="break-all text-sm">{entry.url}</p>
-      <p className="text-sm text-muted-foreground">Creator <Address value={entry.creator.toBase58()}>{entry.creator.toBase58().slice(0, 8)}…</Address></p>
-      {reviewed && <p className="text-sm">{reason}</p>}
+      <p className="text-sm text-muted-foreground">{t("account")} <Address value={entry.creator.toBase58()}>{entry.creator.toBase58().slice(0, 8)}…</Address></p>
+      {reason && <p className="text-sm">{t(reason)}</p>}
       <div className="flex flex-wrap gap-4 text-sm">
-        <Address value={key}>Submission on Explorer</Address>
-        {tx && <a href={explorer("tx", tx)} target="_blank" rel="noreferrer" className="text-primary underline">Verifier transaction</a>}
+        <Address value={key}>{t("recordOnChain")}</Address>
+        {tx && <a href={explorer("tx", tx)} target="_blank" rel="noreferrer" className="text-primary underline">{t("receipt")}</a>}
       </div>
     </article>
   );

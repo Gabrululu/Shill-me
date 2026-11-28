@@ -13,4 +13,4 @@ cluster = "devnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
-test = "npm run e2e"
+test = "pnpm e2e"

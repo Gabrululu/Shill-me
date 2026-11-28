@@ -1,0 +1,12 @@
+# Uploaded by `railway up`. Secrets and keypairs are set as Railway variables, never uploaded.
+.env
+.env.*
+.shill-me/
+node_modules/
+target/
+.anchor/
+dist/
+programs/
+app/*
+!app/package.json
+*.log

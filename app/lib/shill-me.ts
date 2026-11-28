@@ -5,12 +5,25 @@ import {
   getMint, getTransferFeeAmount, getTransferFeeConfig, unpackAccount,
 } from "@solana/spl-token";
 import type { TransferFee } from "@solana/spl-token";
-import { Connection, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { Connection, LAMPORTS_PER_SOL, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { campaignAddress, creatorAddress, poolAddress, submissionAddress, tokenAddress, urlAddress } from "../../shared/addresses.ts";
 import { postUrl } from "../../shared/posts.ts";
+import { sponsoredSubmitTransaction } from "../../shared/sponsor.ts";
+import type { SponsorInfo } from "../../shared/sponsor.ts";
+import type { MessageKey } from "./messages";
 import idl from "../../shared/shill_me.json";
 
+/** A user-facing failure; `key` names a translated message in `messages.ts`. */
+export class AppError extends Error {
+  constructor(readonly key: MessageKey, readonly vars: Record<string, string | number> = {}) {
+    super(key);
+  }
+}
+
 export const endpoint = process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com";
+/** Public devnet demo mint, used when neither the URL nor the build selects one. */
+export const demoMint = "6L9qwr4msYreMh4QL9RmKiACRGhWTwa4XXvfu9KThivW";
+const isDevnetEndpoint = /devnet/i.test(endpoint);
 function mintSelection() {
   if (typeof window !== "undefined") {
     const query = new URLSearchParams(location.search).get("mint");
@@ -18,9 +31,9 @@ function mintSelection() {
       localStorage.setItem("shill-me-mint", query);
       return query;
     }
-    return localStorage.getItem("shill-me-mint") || process.env.NEXT_PUBLIC_MINT || "";
+    return localStorage.getItem("shill-me-mint") || process.env.NEXT_PUBLIC_MINT || (isDevnetEndpoint ? demoMint : "");
   }
-  return process.env.NEXT_PUBLIC_MINT || "";
+  return process.env.NEXT_PUBLIC_MINT || (isDevnetEndpoint ? demoMint : "");
 }
 
 export const configuredMint = mintSelection();
@@ -54,6 +67,10 @@ export type Snapshot = {
   pool: Pool; address: PublicKey; mint: PublicKey; treasury: bigint;
   decimals: number; fee: TransferFee; pending: bigint | null;
   campaigns: Row<Campaign>[]; submissions: Row<Submission>[]; vetted: boolean;
+  /** SOL balance of the connected creator in lamports, loaded on the creator screen only. */
+  lamports: number | null;
+  /** True when a sponsor service will pay the network fee and rent for this creator's submission. */
+  sponsored: boolean;
 };
 
 export const explorer = (kind: "address" | "tx", id: string) =>
@@ -64,7 +81,7 @@ export function writer(wallet: Wallet) {
 }
 
 function scope() {
-  if (!configuredMint) throw new Error("Set NEXT_PUBLIC_MINT to the Shill me mint address.");
+  if (!configuredMint) throw new AppError("noMint");
   const mint = new PublicKey(configuredMint);
   const pool = poolAddress(programId, mint);
   return { mint, pool, treasury: tokenAddress(mint, pool), tokenProgram };
@@ -84,7 +101,7 @@ async function feeSources(mint: PublicKey, treasury: PublicKey) {
 
 export async function snapshot(screen: string, wallet: PublicKey | null): Promise<Snapshot> {
   const { mint, pool: address, treasury } = scope();
-  const [pool, mintState, token, epochInfo, campaigns, vetted] = await Promise.all([
+  const [pool, mintState, token, epochInfo, campaigns, vetted, lamports, sponsor] = await Promise.all([
     reader.account.pool.fetch(address) as Promise<Pool>,
     getMint(connection, mint, "confirmed", tokenProgram),
     getAccount(connection, treasury, "confirmed", tokenProgram),
@@ -95,6 +112,8 @@ export async function snapshot(screen: string, wallet: PublicKey | null): Promis
     screen === "creator" && wallet
       ? reader.account.creatorEntry.fetchNullable(creatorAddress(programId, address, wallet))
       : Promise.resolve(null),
+    screen === "creator" && wallet ? connection.getBalance(wallet, "confirmed") : Promise.resolve(null),
+    screen === "creator" ? sponsorInfo() : Promise.resolve(null),
   ]);
   const config = getTransferFeeConfig(mintState);
   if (!config) throw new Error("Invalid Shill me mint.");
@@ -120,7 +139,7 @@ export async function snapshot(screen: string, wallet: PublicKey | null): Promis
   campaigns.sort((left, right) => right.account.id.cmp(left.account.id));
   submissions.sort((left, right) => right.account.reviewedAt.cmp(left.account.reviewedAt));
   return { pool, address, mint, treasury: token.amount, decimals: mintState.decimals,
-    fee: getEpochFee(config, BigInt(epochInfo.epoch)), pending, campaigns, submissions, vetted: vetted?.active === true };
+    fee: getEpochFee(config, BigInt(epochInfo.epoch)), pending, campaigns, submissions, vetted: vetted?.active === true, lamports, sponsored: sponsor !== null };
 }
 
 export function amountText(raw: bigint | BN, decimals: number) {
@@ -132,11 +151,12 @@ export function amountText(raw: bigint | BN, decimals: number) {
 }
 
 export function tokenAmount(input: string, decimals: number) {
-  if (!/^\d+(?:\.\d+)?$/.test(input)) throw new Error("Enter a valid positive token amount.");
-  const [whole, fraction = ""] = input.split(".");
-  if (fraction.length > decimals) throw new Error(`Use up to ${decimals} decimal places.`);
+  const amount = input.trim().replace(",", ".");
+  if (!/^\d+(?:\.\d+)?$/.test(amount)) throw new AppError("amountInvalid");
+  const [whole, fraction = ""] = amount.split(".");
+  if (fraction.length > decimals) throw new AppError("amountDecimals", { decimals });
   const value = BigInt(whole + fraction.padEnd(decimals, "0"));
-  if (value <= 0n || value > (1n << 64n) - 1n) throw new Error("Amount is outside the valid range.");
+  if (value <= 0n || value > (1n << 64n) - 1n) throw new AppError("amountRange");
   return new BN(value.toString());
 }
 
@@ -150,10 +170,10 @@ export async function createCampaign(wallet: Wallet, form: FormData, decimals: n
   const id = BigInt(Date.now());
   const max = String(form.get("max"));
   const end = Math.floor(new Date(String(form.get("deadline"))).getTime() / 1000);
-  if (!/^\d{1,9}$/.test(max) || Number(max) === 0) throw new Error("Enter a positive maximum number of posts.");
-  if (!Number.isFinite(end) || end <= Date.now() / 1000) throw new Error("Choose a future deadline.");
+  if (!/^\d{1,9}$/.test(max) || Number(max) === 0) throw new AppError("maxPostsInvalid");
+  if (!Number.isFinite(end) || end <= Date.now() / 1000) throw new AppError("deadlinePast");
   const code = String(form.get("code")).trim();
-  if (!/^[A-Za-z0-9_-]{1,16}$/.test(code)) throw new Error("Use 1–16 letters, numbers, hyphens or underscores.");
+  if (!/^[A-Za-z0-9_-]{1,16}$/.test(code)) throw new AppError("codeInvalid");
   return writer(wallet).methods.createCampaign(
     new BN(id.toString()), code, tokenAmount(String(form.get("budget")), decimals),
     tokenAmount(String(form.get("payout")), decimals), new BN(max), new BN(end),
@@ -179,11 +199,62 @@ export function vetCreator(wallet: Wallet, form: FormData) {
   }).rpc();
 }
 
+export function setPaused(wallet: Wallet, paused: boolean) {
+  return writer(wallet).methods.pause(paused).accountsStrict({ pool: scope().pool, authority: wallet.publicKey }).rpc();
+}
+
+export const sponsorUrl = process.env.NEXT_PUBLIC_SPONSOR_URL?.trim() ?? "";
+let sponsorCache: Promise<SponsorInfo | null> | undefined;
+
+/** Fetches the sponsor's fee payer once; null when no sponsor is configured or reachable. */
+export function sponsorInfo() {
+  if (!sponsorUrl) return Promise.resolve(null);
+  sponsorCache ??= fetch(sponsorUrl).then(async (response) => {
+    const info = await response.json() as SponsorInfo;
+    new PublicKey(info.feePayer);
+    if (!response.ok || !Number.isSafeInteger(info.rentLamports)) throw new Error("bad sponsor");
+    return info;
+  }).catch(() => {
+    sponsorCache = undefined;
+    return null;
+  });
+  return sponsorCache;
+}
+
+const sponsorErrors: Record<string, MessageKey> = {
+  already_submitted: "alreadySubmitted", creator_not_vetted: "notVetted", rate_limited: "sponsorBusy",
+  invalid_url: "urlInvalid", simulation_failed: "submitFailed", transaction_failed: "submitFailed",
+};
+
+function base64(bytes: Uint8Array) {
+  let text = "";
+  for (const byte of bytes) text += String.fromCharCode(byte);
+  return btoa(text);
+}
+
+async function sponsoredSubmit(wallet: Wallet, info: SponsorInfo, campaign: PublicKey, url: string, hash: Uint8Array) {
+  const { blockhash } = await connection.getLatestBlockhash("confirmed");
+  const tx = await sponsoredSubmitTransaction(writer(wallet), {
+    sponsor: new PublicKey(info.feePayer), creator: wallet.publicKey, pool: scope().pool, campaign,
+    url, urlHash: Array.from(hash), rentLamports: info.rentLamports, blockhash,
+  });
+  const signed = await wallet.signTransaction(tx);
+  const response = await fetch(sponsorUrl, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ transaction: base64(signed.serialize({ requireAllSignatures: false, verifySignatures: false })) }),
+  }).catch(() => { throw new AppError("sponsorUnavailable"); });
+  const result = await response.json().catch(() => ({})) as { signature?: string; error?: string };
+  if (!response.ok || !result.signature) throw new AppError(sponsorErrors[result.error ?? ""] ?? "sponsorUnavailable");
+  return result.signature;
+}
+
 export async function submitPost(wallet: Wallet, form: FormData) {
   const { pool } = scope();
   const campaign = new PublicKey(String(form.get("campaign")));
   const url = postUrl(String(form.get("url"))).href;
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(new TextEncoder().encode(url))));
+  const sponsor = await sponsorInfo();
+  if (sponsor) return sponsoredSubmit(wallet, sponsor, campaign, url, hash);
   return writer(wallet).methods.submitPost(url, Array.from(hash)).accountsStrict({
     pool, campaign, creator: wallet.publicKey,
     creatorEntry: creatorAddress(programId, pool, wallet.publicKey),
@@ -210,7 +281,7 @@ export async function tryAuthorityWithdrawal(data: Snapshot) {
   }).compileToLegacyMessage();
   const { value } = await connection.simulateTransaction(new VersionedTransaction(message), { sigVerify: false });
   const proof = value.logs?.find((line) => /owner does not match/i.test(line));
-  if (value.err && proof) return "Blocked by Token-2022: the startup authority does not own the treasury ATA.";
+  if (value.err && proof) return true;
   if (value.err) throw new Error("Simulation failed before checking treasury ownership: " + JSON.stringify(value.err));
   throw new Error("Unexpected simulation result: the withdrawal was accepted.");
 }
@@ -231,4 +302,27 @@ export async function attestTransaction(submission: PublicKey) {
     if (matching) return signature;
   }
   return null;
+}
+
+/** Minimum balance that comfortably covers a submission's rent and fee. */
+export const submitLamports = 0.01 * LAMPORTS_PER_SOL;
+
+/** Only a local validator still serves RPC airdrops; public Devnet answers 410 and points to the web faucet. */
+export const canAirdrop = /localhost|127\.0\.0\.1/.test(endpoint);
+
+export async function requestTestSol(wallet: PublicKey) {
+  if (!canAirdrop) throw new AppError("airdropDevnetOnly");
+  const signature = await connection.requestAirdrop(wallet, 0.5 * LAMPORTS_PER_SOL);
+  const latest = await connection.getLatestBlockhash("confirmed");
+  await connection.confirmTransaction({ signature, ...latest }, "confirmed");
+  return signature;
+}
+
+/** Shareable link that pre-fills the organizer's creator approval form. */
+export function accessRequestLink(wallet: PublicKey, handle: string) {
+  const url = new URL("/campaigns/", location.origin);
+  if (configuredMint) url.searchParams.set("mint", configuredMint);
+  url.searchParams.set("creator", wallet.toBase58());
+  url.searchParams.set("handle", handle);
+  return url.href + "#habilitar";
 }

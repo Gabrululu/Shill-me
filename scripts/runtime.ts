@@ -7,6 +7,8 @@ import { Connection, Keypair } from "@solana/web3.js";
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 export function loadKeypair(value: string): Keypair {
+  // Hosted deployments pass the secret itself: a JSON byte array or a base58 string.
+  if (value.trim().startsWith("[")) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(value)));
   const path = value.replace(/^~(?=\/)/, homedir());
   if (!/^[1-9A-HJ-NP-Za-km-z]{80,90}$/.test(value)) {
     return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))));
