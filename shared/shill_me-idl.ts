@@ -7,7 +7,7 @@
 export type ShillMe = {
   "address": "J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF",
   "metadata": {
-    "name": "shill_me",
+    "name": "shillMe",
     "version": "0.1.0",
     "spec": "0.1.0"
   },
