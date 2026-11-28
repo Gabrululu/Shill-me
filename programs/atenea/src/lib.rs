@@ -568,3 +568,16 @@ pub enum AteneaError {
     #[msg("Submission has already been reviewed")]
     Reviewed,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accounting_rejects_overflow_and_underflow() {
+        assert_eq!(checked_add(7, 5).unwrap(), 12);
+        assert_eq!(checked_sub(12, 5).unwrap(), 7);
+        assert!(checked_add(u64::MAX, 1).is_err());
+        assert!(checked_sub(0, 1).is_err());
+    }
+}
