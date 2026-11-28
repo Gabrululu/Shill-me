@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { AnchorProvider, Program, Wallet } from "@anchor-lang/core";
-import type { Atenea } from "../shared/atenea-idl.ts";
+import type { ShillMe } from "../shared/shill_me-idl.ts";
 import { Connection, Keypair } from "@solana/web3.js";
 
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -34,6 +34,6 @@ export function client(payer: Keypair) {
   const provider = new AnchorProvider(connection, new Wallet(payer), {
     commitment: "confirmed", preflightCommitment: "confirmed",
   });
-  const idl = JSON.parse(readFileSync(new URL("../shared/atenea.json", import.meta.url), "utf8"));
-  return new Program<Atenea>(idl, provider);
+  const idl = JSON.parse(readFileSync(new URL("../shared/shill_me.json", import.meta.url), "utf8"));
+  return new Program<ShillMe>(idl, provider);
 }

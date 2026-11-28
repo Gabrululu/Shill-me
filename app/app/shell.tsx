@@ -17,8 +17,8 @@ export function Header({ screen, children }: { screen: ScreenName; children?: Re
     <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
         <Link href="/" className="flex items-center gap-2.5">
-          <span aria-hidden className="grid size-9 place-items-center rounded-sm bg-primary font-display text-xl text-primary-foreground">A</span>
-          <span className="font-serif text-3xl">Atenea</span>
+          <span aria-hidden className="grid size-9 place-items-center rounded-sm bg-primary font-display text-xl text-primary-foreground">S</span>
+          <span className="font-serif text-3xl">Shill me</span>
         </Link>
         <span className="rounded-sm border border-primary/40 bg-primary/10 px-2 py-1 font-mono text-xs uppercase text-primary">Devnet</span>
         <nav aria-label="Main navigation" className="order-last flex w-full gap-1 overflow-auto md:order-none md:ml-auto md:w-auto">
@@ -47,7 +47,7 @@ export function Hero() {
         </div>
         <div className="relative hidden min-h-64 items-center justify-center lg:flex" aria-hidden>
           <div className="halftone absolute inset-0 opacity-40 [mask-image:radial-gradient(ellipse,black,transparent_70%)]" />
-          <span className="relative font-serif text-[8rem] leading-none text-primary">Atenea</span>
+          <span className="relative font-serif text-[8rem] leading-none text-primary">Shill me</span>
         </div>
       </div>
     </section>

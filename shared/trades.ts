@@ -1,5 +1,5 @@
 import type { Program } from "@anchor-lang/core";
-import type { Atenea } from "./atenea-idl.ts";
+import type { ShillMe } from "./shill_me-idl.ts";
 import {
   calculateFee, createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction,
   createTransferCheckedInstruction, getEpochFee, getMint, getTransferFeeConfig, TOKEN_2022_PROGRAM_ID,
@@ -8,7 +8,7 @@ import { Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { poolAddress, tokenAddress } from "./addresses.ts";
 
 export async function simulateTradesWithWallet(
-  program: Program<Atenea>, payer: PublicKey, mint: PublicKey, amount = 100_000_000_000n,
+  program: Program<ShillMe>, payer: PublicKey, mint: PublicKey, amount = 100_000_000_000n,
 ) {
   const connection = program.provider.connection;
   const token = TOKEN_2022_PROGRAM_ID;

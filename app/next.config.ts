@@ -7,7 +7,7 @@ const config: NextConfig = {
     if (!isServer) config.resolve.fallback = { ...config.resolve.fallback, fs: false };
     return config;
   },
-  output: process.env.ATENEA_STATIC === "1" ? "export" : undefined,
+  output: process.env.SHILL_ME_STATIC === "1" ? "export" : undefined,
 };
 
 export default config;

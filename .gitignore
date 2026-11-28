@@ -5,9 +5,8 @@ target/
 .env
 .env.*
 !.env.example
-.atenea/
+.shill-me/
 *.tsbuildinfo
 app/out/
 app/next-env.d.ts
 dist/
-/852c6235-0f3d-4c43-bb09-ceb5c8094f21.zip

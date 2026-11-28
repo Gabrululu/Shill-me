@@ -3,7 +3,7 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Atenea", template: "%s · Atenea" },
+  title: { default: "Shill me", template: "%s · Shill me" },
   description: "Solana trading fees fund verified creator campaigns.",
 };
 

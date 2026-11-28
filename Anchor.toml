@@ -3,10 +3,10 @@ anchor_version = "1.2.2"
 solana_version = "4.1.2"
 
 [programs.devnet]
-atenea = "J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF"
+shill_me = "J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF"
 
 [programs.localnet]
-atenea = "J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF"
+shill_me = "J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF"
 
 [provider]
 cluster = "devnet"

@@ -10,8 +10,8 @@ import { simulateTradesWithWallet } from "../../shared/trades.ts";
 import {
   amountText, attestTransaction, closeCampaign, configuredMint, createCampaign, endpoint, explorer, netAmount,
   programId, selectMint, snapshot, submitPost, sweepFees, tryAuthorityWithdrawal, vetCreator, writer,
-} from "../lib/atenea";
-import type { Campaign, Row, Snapshot, Submission, Wallet } from "../lib/atenea";
+} from "../lib/shill-me";
+import type { Campaign, Row, Snapshot, Submission, Wallet } from "../lib/shill-me";
 import { Header, Hero } from "./shell";
 import type { ScreenName } from "./shell";
 
@@ -91,7 +91,7 @@ function Content({ screen }: { screen: ScreenName }) {
               setError("Enter a valid Solana mint address.");
             }
           }}>
-            <div className="flex-1 basis-64"><Field label="Connect an initialized Atenea mint" name="mint" maxLength={44} /></div>
+            <div className="flex-1 basis-64"><Field label="Connect an initialized Shill me mint" name="mint" maxLength={44} /></div>
             <button className={primary}>Connect pool</button>
           </form>
         )}
@@ -108,7 +108,7 @@ function Content({ screen }: { screen: ScreenName }) {
         {screen === "agent" && data && <AgentLog data={data} />}
       </main>
       <footer className="mx-auto flex max-w-7xl items-center justify-between border-t border-border px-5 py-6 text-sm text-muted-foreground">
-        <span>Atenea · Solana devnet</span>
+        <span>Shill me · Solana devnet</span>
         <Address value={programId.toBase58()}>Program on Explorer</Address>
       </footer>
     </>
@@ -146,7 +146,7 @@ function Dashboard({ data, wallet, busy, run }: { data?: Snapshot; wallet?: Wall
       <div className="flex flex-wrap gap-3">
         <button type="button" className={primary} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
           const result = await simulateTradesWithWallet(writer(wallet), wallet.publicKey, data.mint);
-          return { message: `Round-trip transfers generated ${amountText(BigInt(result.generatedFees), data.decimals)} ATENEA in fees and swept them to the treasury.`, tx: result.signature };
+          return { message: `Round-trip transfers generated ${amountText(BigInt(result.generatedFees), data.decimals)} SHILL in fees and swept them to the treasury.`, tx: result.signature };
         })}>Simulate trading</button>
         <button type="button" className={button} disabled={!data || !wallet || busy} onClick={() => wallet && void run(async () => ({
           message: "Fees swept to the pool treasury.", tx: await sweepFees(wallet),
@@ -155,7 +155,7 @@ function Dashboard({ data, wallet, busy, run }: { data?: Snapshot; wallet?: Wall
           message: await tryAuthorityWithdrawal(data),
         }))}>Try withdraw as authority</button>
       </div>
-      {!wallet && data && <p className="text-sm text-muted-foreground">Connect a wallet to sweep fees. Simulated trades use the connected wallet’s ATENEA inventory.</p>}
+      {!wallet && data && <p className="text-sm text-muted-foreground">Connect a wallet to sweep fees. Simulated trades use the connected wallet’s SHILL inventory.</p>}
       <section aria-label="Treasury metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {stats.map(([title, value, note], index) => (
           <article key={title} className={panel + (index === 0 ? " border-primary/40 bg-primary/5" : "")}>
@@ -163,7 +163,7 @@ function Dashboard({ data, wallet, busy, run }: { data?: Snapshot; wallet?: Wall
             <p className={`mt-3 break-all font-display text-4xl ${index === 0 ? "text-primary" : ""}`}>
               {value == null ? "—" : amountText(value, data!.decimals)}
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">{value === null ? "RPC omits fee sources" : `ATENEA · ${note}`}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{value === null ? "RPC omits fee sources" : `SHILL · ${note}`}</p>
           </article>
         ))}
       </section>
@@ -175,8 +175,8 @@ function Dashboard({ data, wallet, busy, run }: { data?: Snapshot; wallet?: Wall
             <dt className="text-muted-foreground">Pool PDA</dt><dd><Address value={data.address.toBase58()} /></dd>
             <dt className="text-muted-foreground">Treasury ATA</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
             <dt className="text-muted-foreground">Verifier</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
-            <dt className="text-muted-foreground">Transfer fee</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toFixed(2)}% · max {amountText(data.fee.maximumFee, data.decimals)} ATENEA</dd>
-            <dt className="text-muted-foreground">Fees swept</dt><dd>{amountText(data.pool.totalSwept, data.decimals)} ATENEA</dd>
+            <dt className="text-muted-foreground">Transfer fee</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toFixed(2)}% · max {amountText(data.fee.maximumFee, data.decimals)} SHILL</dd>
+            <dt className="text-muted-foreground">Fees swept</dt><dd>{amountText(data.pool.totalSwept, data.decimals)} SHILL</dd>
             <dt className="text-muted-foreground">Pool status</dt><dd>{data.pool.paused ? "Paused" : "Active"}</dd>
           </dl>
         </section>
@@ -205,10 +205,10 @@ function Campaigns({ data, wallet, isAuthority, busy, run }: { data: Snapshot; w
         <div className="grid gap-4 lg:grid-cols-[1.65fr_1fr]">
           <form className={panel + " space-y-4"} onSubmit={(event) => formAction(event, run, (form) => createCampaign(wallet, form, data.decimals), "Campaign budget reserved.")}>
             <h2 className="font-display text-2xl">Create campaign</h2>
-            <p className="text-sm text-muted-foreground">{amountText(available, data.decimals)} ATENEA available to reserve.</p>
+            <p className="text-sm text-muted-foreground">{amountText(available, data.decimals)} SHILL available to reserve.</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Campaign code" name="code" maxLength={16} placeholder="ATENEA2026" />
-              <Field label="Budget in ATENEA" name="budget" inputMode="decimal" />
+              <Field label="Campaign code" name="code" maxLength={16} placeholder="SHILL2026" />
+              <Field label="Budget in SHILL" name="budget" inputMode="decimal" />
               <Field label="Gross payout per post" name="payout" inputMode="decimal" />
               <Field label="Maximum paid posts" name="max" inputMode="numeric" />
               <Field label="Deadline in your local time" name="deadline" type="datetime-local" />
@@ -245,7 +245,7 @@ function CampaignCard({ data, campaign, children }: { data: Snapshot; campaign: 
   const c = campaign.account;
   const ends = new Date(c.deadline.toNumber() * 1000);
   const phase = c.status.closed ? "Closed" : ends.getTime() <= Date.now() ? "Expired" : "Open";
-  const unit = (value: typeof c.budget | bigint) => amountText(value, data.decimals) + " ATENEA";
+  const unit = (value: typeof c.budget | bigint) => amountText(value, data.decimals) + " SHILL";
   return (
     <article className={panel + " space-y-4"}>
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -1,11 +1,11 @@
 [package]
-name = "atenea"
+name = "shill_me"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "atenea"
+name = "shill_me"
 
 [features]
 default = []

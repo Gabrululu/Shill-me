@@ -37,7 +37,7 @@ const deadline = async (seconds: number) =>
 
 function create(id: bigint, budget: number, payout: number, max: number, end: number, token = tokenProgram) {
   const campaign = campaignAddress(program.programId, pool, id);
-  return methods.createCampaign(new BN(id.toString()), "ATENEA", new BN(budget), new BN(payout), new BN(max), new BN(end))
+  return methods.createCampaign(new BN(id.toString()), "SHILL", new BN(budget), new BN(payout), new BN(max), new BN(end))
     .accountsStrict({ ...scope, ...admin, tokenProgram: token, campaign, systemProgram });
 }
 
@@ -151,8 +151,8 @@ assert.ok((await state()).verifier.equals(c.publicKey));
 await assert.rejects(attest(pda(2n), b.publicKey, { approve: false }), /ConstraintHasOne/);
 await attest(pda(2n), b.publicKey, { approve: false, reviewer: c });
 console.log("Duplicate URL, replay, expired and closed campaigns, destination, budgets, max posts and verifier rotation checked");
-console.log("Atenea on-chain security checks passed");
-if (process.env.ATENEA_E2E_RESULT) {
+console.log("Shill me on-chain security checks passed");
+if (process.env.SHILL_ME_E2E_RESULT) {
   const { writeFileSync } = await import("node:fs");
-  writeFileSync(process.env.ATENEA_E2E_RESULT, JSON.stringify({ ...addresses, paidTx }, null, 2) + "\n");
+  writeFileSync(process.env.SHILL_ME_E2E_RESULT, JSON.stringify({ ...addresses, paidTx }, null, 2) + "\n");
 }

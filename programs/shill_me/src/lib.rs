@@ -15,17 +15,17 @@ use anchor_spl::{
 declare_id!("J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF");
 
 #[program]
-pub mod atenea {
+pub mod shill_me {
     use super::*;
 
     pub fn initialize_pool(ctx: Context<InitializePool>, verifier: Pubkey) -> Result<()> {
-        require!(verifier != Pubkey::default(), AteneaError::InvalidVerifier);
+        require!(verifier != Pubkey::default(), ShillMeError::InvalidVerifier);
         let mint_info = ctx.accounts.mint.to_account_info();
         let bytes = mint_info.try_borrow_data()?;
         let mint = StateWithExtensions::<RawMint>::unpack(&bytes)?;
         require!(
             mint.get_extension_types()? == [ExtensionType::TransferFeeConfig],
-            AteneaError::InvalidMint
+            ShillMeError::InvalidMint
         );
         let config = mint.get_extension::<TransferFeeConfig>()?;
         require!(
@@ -36,7 +36,7 @@ pub mod atenea {
                 && mint.base.freeze_authority.is_none()
                 && u16::from(config.older_transfer_fee.transfer_fee_basis_points) <= 500
                 && u16::from(config.newer_transfer_fee.transfer_fee_basis_points) <= 500,
-            AteneaError::InvalidMint
+            ShillMeError::InvalidMint
         );
         ctx.accounts.pool.set_inner(Pool {
             authority: ctx.accounts.authority.key(),
@@ -68,13 +68,13 @@ pub mod atenea {
                     && source.owner == &program
                     && source.key != &treasury
                     && !sources.iter().any(|existing| existing.key == source.key),
-                AteneaError::InvalidSource
+                ShillMeError::InvalidSource
             );
             let bytes = source.try_borrow_data()?;
             let token = StateWithExtensions::<RawTokenAccount>::unpack(&bytes)?;
             require!(
                 token.base.mint == mint && token.get_extension::<TransferFeeAmount>().is_ok(),
-                AteneaError::InvalidSource
+                ShillMeError::InvalidSource
             );
             sources.push(source.clone());
         }
@@ -120,7 +120,7 @@ pub mod atenea {
                 && !handle
                     .bytes()
                     .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control()),
-            AteneaError::InvalidText
+            ShillMeError::InvalidText
         );
         ctx.accounts.creator_entry.set_inner(CreatorEntry {
             pool: ctx.accounts.pool.key(),
@@ -146,10 +146,10 @@ pub mod atenea {
         max_posts: u64,
         deadline: i64,
     ) -> Result<()> {
-        require!(!ctx.accounts.pool.paused, AteneaError::Paused);
+        require!(!ctx.accounts.pool.paused, ShillMeError::Paused);
         require!(
             deadline > Clock::get()?.unix_timestamp,
-            AteneaError::Expired
+            ShillMeError::Expired
         );
         require!(
             !code.is_empty()
@@ -157,7 +157,7 @@ pub mod atenea {
                 && code
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'),
-            AteneaError::InvalidText
+            ShillMeError::InvalidText
         );
         let pool = &mut ctx.accounts.pool;
         let available = checked_sub(ctx.accounts.treasury.amount, pool.reserved)?;
@@ -166,7 +166,7 @@ pub mod atenea {
                 && max_posts > 0
                 && payout_per_post <= budget
                 && budget <= available,
-            AteneaError::Budget
+            ShillMeError::Budget
         );
         pool.reserved = checked_add(pool.reserved, budget)?;
         ctx.accounts.campaign.set_inner(Campaign {
@@ -186,19 +186,19 @@ pub mod atenea {
 
     pub fn submit_post(ctx: Context<SubmitPost>, url: String, url_hash: [u8; 32]) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
-        require!(!ctx.accounts.pool.paused, AteneaError::Paused);
+        require!(!ctx.accounts.pool.paused, ShillMeError::Paused);
         ctx.accounts.campaign.require_open(now)?;
         require!(
             ctx.accounts.creator_entry.active,
-            AteneaError::CreatorInactive
+            ShillMeError::CreatorInactive
         );
         require!(
             url.starts_with("https://")
                 && url.len() <= 200
                 && url.bytes().all(|byte| byte.is_ascii_graphic()),
-            AteneaError::InvalidText
+            ShillMeError::InvalidText
         );
-        require!(url_hash == hash_url(url.as_bytes())?, AteneaError::UrlHash);
+        require!(url_hash == hash_url(url.as_bytes())?, ShillMeError::UrlHash);
         ctx.accounts.submission.set_inner(Submission {
             status: SubmissionStatus::Pending,
             campaign: ctx.accounts.campaign.key(),
@@ -223,20 +223,20 @@ pub mod atenea {
         let now = Clock::get()?.unix_timestamp;
         require!(
             accounts.submission.status == SubmissionStatus::Pending,
-            AteneaError::Reviewed
+            ShillMeError::Reviewed
         );
         if approved {
-            require!(!accounts.pool.paused, AteneaError::Paused);
+            require!(!accounts.pool.paused, ShillMeError::Paused);
             accounts.campaign.require_open(now)?;
-            require!(accounts.creator_entry.active, AteneaError::CreatorInactive);
+            require!(accounts.creator_entry.active, ShillMeError::CreatorInactive);
             let campaign = &mut accounts.campaign;
             let amount = campaign.payout_per_post;
             require!(
                 campaign.paid_count < campaign.max_posts,
-                AteneaError::MaxPosts
+                ShillMeError::MaxPosts
             );
             let paid = checked_add(campaign.paid_amount, amount)?;
-            require!(paid <= campaign.budget, AteneaError::Budget);
+            require!(paid <= campaign.budget, ShillMeError::Budget);
 
             let mint = accounts.mint.key();
             let bump = [accounts.pool.bump];
@@ -282,7 +282,7 @@ pub mod atenea {
 
     pub fn close_campaign(ctx: Context<CloseCampaign>) -> Result<()> {
         let campaign = &mut ctx.accounts.campaign;
-        require!(campaign.status == CampaignStatus::Open, AteneaError::Closed);
+        require!(campaign.status == CampaignStatus::Open, ShillMeError::Closed);
         let remaining = checked_sub(campaign.budget, campaign.paid_amount)?;
         ctx.accounts.pool.reserved = checked_sub(ctx.accounts.pool.reserved, remaining)?;
         campaign.status = CampaignStatus::Closed;
@@ -290,7 +290,7 @@ pub mod atenea {
     }
 
     pub fn set_verifier(ctx: Context<ManagePool>, verifier: Pubkey) -> Result<()> {
-        require!(verifier != Pubkey::default(), AteneaError::InvalidVerifier);
+        require!(verifier != Pubkey::default(), ShillMeError::InvalidVerifier);
         ctx.accounts.pool.verifier = verifier;
         Ok(())
     }
@@ -468,8 +468,8 @@ pub struct Campaign {
 
 impl Campaign {
     fn require_open(&self, now: i64) -> Result<()> {
-        require!(self.status == CampaignStatus::Open, AteneaError::Closed);
-        require!(now < self.deadline, AteneaError::Expired);
+        require!(self.status == CampaignStatus::Open, ShillMeError::Closed);
+        require!(now < self.deadline, ShillMeError::Expired);
         Ok(())
     }
 }
@@ -519,28 +519,28 @@ fn hash_url(bytes: &[u8]) -> Result<[u8; 32]> {
                 hash.as_mut_ptr(),
             )
         };
-        require_eq!(result, 0, AteneaError::UrlHash);
+        require_eq!(result, 0, ShillMeError::UrlHash);
         Ok(hash)
     }
     #[cfg(not(target_os = "solana"))]
     {
         let _ = bytes;
-        err!(AteneaError::UrlHash)
+        err!(ShillMeError::UrlHash)
     }
 }
 
 fn checked_add(left: u64, right: u64) -> Result<u64> {
     left.checked_add(right)
-        .ok_or_else(|| error!(AteneaError::Arithmetic))
+        .ok_or_else(|| error!(ShillMeError::Arithmetic))
 }
 
 fn checked_sub(left: u64, right: u64) -> Result<u64> {
     left.checked_sub(right)
-        .ok_or_else(|| error!(AteneaError::Arithmetic))
+        .ok_or_else(|| error!(ShillMeError::Arithmetic))
 }
 
 #[error_code]
-pub enum AteneaError {
+pub enum ShillMeError {
     #[msg("Mint authorities, extensions, or transfer fees are invalid")]
     InvalidMint,
     #[msg("Invalid verifier")]

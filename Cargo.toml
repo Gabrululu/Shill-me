@@ -1,5 +1,5 @@
 [workspace]
-members = ["programs/atenea"]
+members = ["programs/shill_me"]
 resolver = "2"
 
 [profile.release]

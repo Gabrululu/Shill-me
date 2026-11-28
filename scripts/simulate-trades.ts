@@ -8,6 +8,6 @@ export function simulateTrades(payer: Keypair, mint: PublicKey, amount?: bigint)
 }
 
 if (import.meta.main) {
-  const address = process.env.MINT || JSON.parse(readFileSync(".atenea/devnet.json", "utf8")).mint;
+  const address = process.env.MINT || JSON.parse(readFileSync(".shill-me/devnet.json", "utf8")).mint;
   console.log(await simulateTrades(signer(), new PublicKey(address)));
 }

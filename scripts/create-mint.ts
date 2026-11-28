@@ -55,7 +55,7 @@ export async function createDemoMint(payer: Keypair, verifier: Keypair, options:
 if (import.meta.main) {
   if (!process.env.VERIFIER_KEYPAIR) throw new Error("VERIFIER_KEYPAIR is required");
   const addresses = await createDemoMint(signer(), loadKeypair(process.env.VERIFIER_KEYPAIR));
-  mkdirSync(".atenea", { recursive: true });
-  writeFileSync(".atenea/devnet.json", JSON.stringify(addresses, null, 2) + "\n");
+  mkdirSync(".shill-me", { recursive: true });
+  writeFileSync(".shill-me/devnet.json", JSON.stringify(addresses, null, 2) + "\n");
   console.log(addresses);
 }

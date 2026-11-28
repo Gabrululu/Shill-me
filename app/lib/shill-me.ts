@@ -1,5 +1,5 @@
 import { AnchorProvider, BN, Program } from "@anchor-lang/core";
-import type { Atenea } from "../../shared/atenea-idl.ts";
+import type { ShillMe } from "../../shared/shill_me-idl.ts";
 import {
   TOKEN_2022_PROGRAM_ID, calculateFee, createTransferCheckedInstruction, getAccount, getEpochFee,
   getMint, getTransferFeeAmount, getTransferFeeConfig, unpackAccount,
@@ -8,17 +8,17 @@ import type { TransferFee } from "@solana/spl-token";
 import { Connection, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { campaignAddress, creatorAddress, poolAddress, submissionAddress, tokenAddress, urlAddress } from "../../shared/addresses.ts";
 import { postUrl } from "../../shared/posts.ts";
-import idl from "../../shared/atenea.json";
+import idl from "../../shared/shill_me.json";
 
 export const endpoint = process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com";
 function mintSelection() {
   if (typeof window !== "undefined") {
     const query = new URLSearchParams(location.search).get("mint");
     if (query) {
-      localStorage.setItem("atenea-mint", query);
+      localStorage.setItem("shill-me-mint", query);
       return query;
     }
-    return localStorage.getItem("atenea-mint") || process.env.NEXT_PUBLIC_MINT || "";
+    return localStorage.getItem("shill-me-mint") || process.env.NEXT_PUBLIC_MINT || "";
   }
   return process.env.NEXT_PUBLIC_MINT || "";
 }
@@ -34,7 +34,7 @@ export function selectMint(raw: string) {
 export const programId = new PublicKey(idl.address);
 export const connection = new Connection(endpoint, "confirmed");
 const tokenProgram = TOKEN_2022_PROGRAM_ID;
-const reader = new Program<Atenea>(idl as unknown as Atenea, { connection });
+const reader = new Program<ShillMe>(idl as unknown as ShillMe, { connection });
 
 export type Wallet = AnchorProvider["wallet"];
 export type Pool = {
@@ -60,11 +60,11 @@ export const explorer = (kind: "address" | "tx", id: string) =>
   `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
 
 export function writer(wallet: Wallet) {
-  return new Program<Atenea>(idl as unknown as Atenea, new AnchorProvider(connection, wallet, { commitment: "confirmed", preflightCommitment: "confirmed" }));
+  return new Program<ShillMe>(idl as unknown as ShillMe, new AnchorProvider(connection, wallet, { commitment: "confirmed", preflightCommitment: "confirmed" }));
 }
 
 function scope() {
-  if (!configuredMint) throw new Error("Set NEXT_PUBLIC_MINT to the Atenea mint address.");
+  if (!configuredMint) throw new Error("Set NEXT_PUBLIC_MINT to the Shill me mint address.");
   const mint = new PublicKey(configuredMint);
   const pool = poolAddress(programId, mint);
   return { mint, pool, treasury: tokenAddress(mint, pool), tokenProgram };
@@ -97,7 +97,7 @@ export async function snapshot(screen: string, wallet: PublicKey | null): Promis
       : Promise.resolve(null),
   ]);
   const config = getTransferFeeConfig(mintState);
-  if (!config) throw new Error("Invalid Atenea mint.");
+  if (!config) throw new Error("Invalid Shill me mint.");
   let pending: bigint | null = null;
   if (screen === "dashboard") {
     try {

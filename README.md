@@ -1,6 +1,6 @@
-# Atenea
+# Shill me
 
-**Trading fees fund creator campaigns. Atenea is a Solana Token-2022 attention token for startups.** Each transfer sends a fee into Token-2022 withheld balances. Anyone can sweep the fees into a program-controlled treasury. The startup reserves budgets and vets creators. The verifier reviews published posts. An approved submission releases a fixed payout to the creator’s Token-2022 associated token account.
+**Trading fees fund creator campaigns. Shill me is a Solana Token-2022 attention token for startups.** Each transfer sends a fee into Token-2022 withheld balances. Anyone can sweep the fees into a program-controlled treasury. The startup reserves budgets and vets creators. The verifier reviews published posts. An approved submission releases a fixed payout to the creator’s Token-2022 associated token account.
 
 Built for the Dev3pack Solana hackathon and the Request for Startups idea of directing token trading revenue to marketing.
 
@@ -8,8 +8,8 @@ Built for the Dev3pack Solana hackathon and the Request for Startups idea of dir
 
 - Program ID `J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF`. [Solana Explorer](https://explorer.solana.com/address/J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF?cluster=devnet)
 - Devnet mint, pool PDA and treasury ATA are pending devnet initialization.
-- Live demo for the hackathon judges. [Open Atenea](https://atenea-dev3pack.gabrululu.chatgpt.site)
-- Demo video shows the E2E run using a local Solana validator. [Download demo video](app/public/demo.mp4) · [Watch on Sites](https://atenea-dev3pack.gabrululu.chatgpt.site/demo.mp4)
+- Live demo for the hackathon judges. [Open Shill me](https://shill-me-dev3pack.gabrululu.chatgpt.site)
+- Demo video shows the E2E run using a local Solana validator. [Download demo video](app/public/demo.mp4) · [Watch on Sites](https://shill-me-dev3pack.gabrululu.chatgpt.site/demo.mp4)
 
 ## Architecture
 
@@ -22,14 +22,14 @@ flowchart LR
     G --> H[Verifier agent]
     H -->|Fresh scrape| I[Firecrawl]
     H -->|Relevance and spam| J[AI SDK judge]
-    H -->|Signed attestation and evidence hash| K[Atenea program]
+    H -->|Signed attestation and evidence hash| K[Shill me program]
     E --> K
     G --> K
     C -->|Only approved fixed payout| K
     K -->|Token-2022 transfer_checked| L[Creator's canonical ATA]
 ```
 
-- `programs/atenea` contains the Anchor program. `shared` contains the generated IDL, PDA derivation and transaction logic reused by CLI and browser.
+- `programs/shill_me` contains the Anchor program. `shared` contains the generated IDL, PDA derivation and transaction logic reused by CLI and browser.
 - `app` contains a Next.js dashboard, campaigns, creator and agent log. The browser reads Solana RPC and signs writes through the connected wallet.
 - `agent` contains the TypeScript verifier. `scripts` creates the mint, runs a trade round trip and exercises the security invariants.
 
@@ -40,21 +40,21 @@ Install Rust 1.85 or newer, Agave 4.1.2, and Anchor 1.2.2 using the [Anchor inst
 ```bash
 npm ci --ignore-scripts
 anchor build
-cp target/idl/atenea.json shared/atenea.json
-cp target/types/atenea.ts shared/atenea-idl.ts
+cp target/idl/shill_me.json shared/shill_me.json
+cp target/types/shill_me.ts shared/shill_me-idl.ts
 cp .env.example .env
 ```
 
 Set `PAYER_KEYPAIR` to a devnet-funded startup wallet and `VERIFIER_KEYPAIR` to a distinct funded keypair. Both accept a path or a base58-encoded secret key. All such values belong on the machine running the CLI or agent. The agent wallet pays review transaction fees and ATA rent when needed.
 
-To deploy a **new instance** from a clean checkout, first run `anchor keys sync` to update the program IDs to your locally generated deployment key, rebuild and copy both IDL files again. Deploy with `solana --url devnet program deploy target/deploy/atenea.so --program-id target/deploy/atenea-keypair.json`. A deployment to the listed Program ID uses its existing deployment key.
+To deploy a **new instance** from a clean checkout, first run `anchor keys sync` to update the program IDs to your locally generated deployment key, rebuild and copy both IDL files again. Deploy with `solana --url devnet program deploy target/deploy/shill_me.so --program-id target/deploy/shill_me-keypair.json`. A deployment to the listed Program ID uses its existing deployment key.
 
 ```bash
 npm run create-mint
 npm run simulate-trades
 ```
 
-The mint script creates the Token-2022 mint and supply, revokes mint authority, and initializes the pool in a single transaction. It writes the public addresses to `.atenea/devnet.json`. The authority wallet receives inventory for the round-trip demo. The round trip uses two real `transfer_checked` calls and sweeps both accounts inside the same transaction.
+The mint script creates the Token-2022 mint and supply, revokes mint authority, and initializes the pool in a single transaction. It writes the public addresses to `.shill-me/devnet.json`. The authority wallet receives inventory for the round-trip demo. The round trip uses two real `transfer_checked` calls and sweeps both accounts inside the same transaction.
 
 Create `app/.env.local` with the public mint address. You can also select a mint in the dashboard or share `/?mint=<mint>`.
 
@@ -80,7 +80,7 @@ npm run agent -- --once
 
 1. The agent fetches Pending submissions with an Anchor `.all()` memcmp filter. It checks the configured verifier, pool, campaign and creator.
 2. Firecrawl scrapes the HTTPS URL with `maxAge: 0`, Markdown and JSON extraction for the author handle, campaign code, wallet code and topic.
-3. The agent checks HTTP 200, the resolved URL, the vetted handle and exact occurrences of the campaign code and the first six characters of the creator’s wallet address. Supported domains are dev.to, Hashnode, Substack, GitHub Gist and best-effort X. X returns Grok-processed content and costs 30 base credits or 34 with JSON extraction. Instagram, LinkedIn and Reddit are outside Atenea’s allowlist. [Firecrawl billing](https://github.com/firecrawl/firecrawl-docs/blob/main/billing.mdx#x-xcom-billing)
+3. The agent checks HTTP 200, the resolved URL, the vetted handle and exact occurrences of the campaign code and the first six characters of the creator’s wallet address. Supported domains are dev.to, Hashnode, Substack, GitHub Gist and best-effort X. X returns Grok-processed content and costs 30 base credits or 34 with JSON extraction. Instagram, LinkedIn and Reddit are outside Shill me’s allowlist. [Firecrawl billing](https://github.com/firecrawl/firecrawl-docs/blob/main/billing.mdx#x-xcom-billing)
 4. The Vercel AI SDK asks the judge for structured approval and a short relevance or spam reason. Service errors leave the submission pending for retry.
 5. The verifier signs `attest_and_pay` and commits `SHA-256(UTF-8(markdown + scrapeId))` for scraped content. Rejections before scraping commit the empty-evidence hash. The local JSON log records the reason, URL and confirmed transaction. The web Agent log reads the on-chain status and reason code directly and locates the attestation in transaction history.
 
@@ -103,9 +103,9 @@ Run against devnet with a deployed program and a funded payer, or against a disp
 
 ```bash
 # Terminal 1
-solana-test-validator --ledger .atenea/test-ledger \
+solana-test-validator --ledger .shill-me/test-ledger \
   --mint "$(solana-keygen pubkey ~/.config/solana/id.json)" \
-  --bpf-program J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF target/deploy/atenea.so
+  --bpf-program J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF target/deploy/shill_me.so
 
 # Terminal 2
 RPC_URL=http://127.0.0.1:8899 npm run e2e
