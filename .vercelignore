@@ -1,18 +1,21 @@
 # Uploaded by `vercel deploy`. The frontend needs only app/, shared/ and the root package files.
 # Secrets and keypairs must never reach Vercel; set public NEXT_PUBLIC_* values as Vercel variables.
-.env
-.env.*
-!.env.example
-.shill-me/
-.openai/
-target/
-.anchor/
-dist/
-programs/
-agent/
-scripts/
+# Paths start with "/" so they match only at the repository root: an unanchored "agent/"
+# would also drop the app route app/app/agent/.
+/.env
+/.env.*
+!/.env.example
+/.shill-me/
+/.openai/
+/target/
+/.anchor/
+/dist/
+/programs/
+/agent/
+/scripts/
+/Dockerfile
+/railway.json
 node_modules/
-app/.next/
-app/out/
-Dockerfile
-railway.json
+/app/.next/
+/app/out/
+/app/.env.local

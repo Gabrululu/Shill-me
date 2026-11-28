@@ -14,7 +14,10 @@ COPY scripts/runtime.ts scripts/runtime.ts
 COPY shared shared
 
 USER node
-ENV PORT=8080 SHILL_ME_AGENT_LOG=/tmp/agent-log.json
+# The image runs the service with node directly. If a platform still starts it through pnpm,
+# skip pnpm's pre-run install check, which fails because root installed the dependencies.
+ENV PORT=8080 SHILL_ME_AGENT_LOG=/tmp/agent-log.json \
+    pnpm_config_verify_deps_before_run=false npm_config_verify_deps_before_run=false
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "agent/service.ts"]
