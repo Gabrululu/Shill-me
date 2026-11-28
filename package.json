@@ -1,0 +1,23 @@
+{
+  "name": "atenea",
+  "private": true,
+  "type": "module",
+  "workspaces": ["app"],
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "dev": "npm run dev -w app",
+    "build": "npm run build -w app",
+    "create-mint": "node --env-file-if-exists=.env scripts/create-mint.ts",
+    "simulate-trades": "node --env-file-if-exists=.env scripts/simulate-trades.ts",
+    "e2e": "node --env-file-if-exists=.env scripts/e2e.ts",
+    "agent": "node --env-file-if-exists=.env agent/index.ts"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.99.0",
+    "ai": "^6.0.0",
+    "firecrawl": "4.57.0"
+  },
+  "overrides": { "@solana/web3.js": "1.99.0" }
+}
