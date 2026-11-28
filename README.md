@@ -6,7 +6,7 @@ Built for the Dev3pack Solana hackathon and the Request for Startups idea of dir
 
 ## Demo and addresses
 
-- Program ID `J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF`. [Solana Explorer](https://explorer.solana.com/address/J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF?cluster=devnet)
+- Program deployed to devnet at `J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF`. [Program on Solana Explorer](https://explorer.solana.com/address/J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF?cluster=devnet) · [Deployment transaction](https://explorer.solana.com/tx/4ATGi6epBxNHSh8ZGU9jW4VGHvQayYYJrnNrMJvCUAWGT2Hxa7shyMq3GJgXiNsjMmXhtRtxgnCXDqPB2kkskM2B?cluster=devnet)
 - Devnet mint, pool PDA and treasury ATA are pending devnet initialization.
 - Live demo for the hackathon judges. [Open Shill me](https://shill-me-dev3pack.gabrululu.chatgpt.site)
 - Demo video shows the E2E run using a local Solana validator. [Download demo video](app/public/demo.mp4) · [Watch on Sites](https://shill-me-dev3pack.gabrululu.chatgpt.site/demo.mp4)
@@ -45,9 +45,46 @@ cp target/types/shill_me.ts shared/shill_me-idl.ts
 cp .env.example .env
 ```
 
-Set `PAYER_KEYPAIR` to a devnet-funded startup wallet and `VERIFIER_KEYPAIR` to a distinct funded keypair. Both accept a path or a base58-encoded secret key. All such values belong on the machine running the CLI or agent. The agent wallet pays review transaction fees and ATA rent when needed.
+### Fund the devnet signers
 
-To deploy a **new instance** from a clean checkout, first run `anchor keys sync` to update the program IDs to your locally generated deployment key, rebuild and copy both IDL files again. Deploy with `solana --url devnet program deploy target/deploy/shill_me.so --program-id target/deploy/shill_me-keypair.json`. A deployment to the listed Program ID uses its existing deployment key.
+The public deployment wallet in this workspace is:
+
+```text
+8wYNzrgYqw1qRmo8TDxUrRPFTwLEPbgTE88m2TR3367W
+```
+
+Use the **Devnet** network in your wallet or request test SOL through the web faucet. Fund the verifier's public address separately for review transactions and recipient account creation. [Solana Devnet Faucet](https://faucet.solana.com/)
+
+```bash
+solana-keygen pubkey .shill-me/payer.json
+solana-keygen pubkey .shill-me/verifier.json
+solana --url devnet balance 8wYNzrgYqw1qRmo8TDxUrRPFTwLEPbgTE88m2TR3367W
+```
+
+On a fresh clone, generate each missing signer file before running those commands. Fund the public addresses derived from your files. The workspace address above belongs to the existing deployment signer.
+
+```bash
+mkdir -p -m 700 .shill-me
+test -f .shill-me/payer.json || solana-keygen new --outfile .shill-me/payer.json
+test -f .shill-me/verifier.json || solana-keygen new --outfile .shill-me/verifier.json
+```
+
+### Configure the environment
+
+| Variable | Where it comes from |
+| --- | --- |
+| `RPC_URL` | Use `https://api.devnet.solana.com` for Solana devnet, or a devnet endpoint from your RPC provider. |
+| `PAYER_KEYPAIR` | Path to the funded deployment and pool authority keypair. The template uses `.shill-me/payer.json`. |
+| `VERIFIER_KEYPAIR` | Path to the distinct verifier keypair configured when creating the pool. The template uses `.shill-me/verifier.json`. |
+| `FIRECRAWL_API_KEY` | Sign in and create or copy a key under **API Keys**. [Firecrawl dashboard](https://www.firecrawl.dev/app/api-keys) |
+| `AGENT_LLM_API_KEY` | Open **AI Gateway → API Keys** in Vercel, select **Create key**, and copy the value into this variable. [Vercel AI Gateway authentication](https://vercel.com/docs/ai-gateway/authentication-and-byok) |
+| `AGENT_LLM_MODEL` | Use a `provider/model` identifier available to your AI Gateway team. The template proposes `openai/gpt-4.1-mini`. [Model catalog](https://vercel.com/ai-gateway/models) |
+| `MINT` | Copy the public `mint` value from `.shill-me/devnet.json` after `npm run create-mint`. It is optional for the agent and limits reviews to that mint. |
+| `SHILL_ME_AGENT_LOG` | Local JSON output path. The default is `.shill-me/agent-log.json`. |
+
+Keep API keys in the root `.env` and signer files in `.shill-me/`. For the browser, use only the public mint and a browser-safe RPC URL in `app/.env.local`.
+
+To deploy a **new instance** from a clean checkout, first run `anchor keys sync` to update the program IDs to your locally generated deployment key, rebuild and copy both IDL files again. Deploy with `solana --url devnet --keypair .shill-me/payer.json program deploy target/deploy/shill_me.so --program-id target/deploy/shill_me-keypair.json`. A deployment to the listed Program ID uses its existing deployment key.
 
 ```bash
 npm run create-mint
