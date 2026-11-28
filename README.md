@@ -7,8 +7,10 @@ Built for the Dev3pack Solana hackathon and the Request for Startups idea of dir
 ## Demo and addresses
 
 - Program deployed to devnet at `J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF`. [Program on Solana Explorer](https://explorer.solana.com/address/J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF?cluster=devnet) · [Deployment transaction](https://explorer.solana.com/tx/4ATGi6epBxNHSh8ZGU9jW4VGHvQayYYJrnNrMJvCUAWGT2Hxa7shyMq3GJgXiNsjMmXhtRtxgnCXDqPB2kkskM2B?cluster=devnet)
-- Devnet mint, pool PDA and treasury ATA are pending devnet initialization.
-- Live demo for the hackathon judges. [Open Shill me](https://shill-me-dev3pack.gabrululu.chatgpt.site)
+- Devnet addresses. [SHILL mint](https://explorer.solana.com/address/6L9qwr4msYreMh4QL9RmKiACRGhWTwa4XXvfu9KThivW?cluster=devnet) · [Pool PDA](https://explorer.solana.com/address/AnvBmNfpgquz4W8TRcJpyU8LHfNKvumWHTG2H3E8Cf9p?cluster=devnet) · [Treasury ATA](https://explorer.solana.com/address/Do2AMZT7aMYSECwKtYnfd86paJmvjMW1eH6LcMdNn419?cluster=devnet).
+- Demo campaign `SHILLDEMO` reserves 1,000 SHILL and offers 100 SHILL gross per approved submission, up to ten. Deadline `2026-12-05T21:34:30.000Z`. [Campaign account](https://explorer.solana.com/address/GpFvqSU35eQsMC4ukSJnFHaUiW5iRKLPaugG9g7vXNr1?cluster=devnet) · [Campaign creation](https://explorer.solana.com/tx/3r9NcRc5GpSk21wuMYtcsxx5nE1GnSQqu9bpFovkPHWpztKyNDSBDtyJU83yALR8vk97TRaqBSTNbpXffLqKfLj8?cluster=devnet)
+- The demo round trip credited 2,000 SHILL of fees to the treasury. [Mint and pool initialization](https://explorer.solana.com/tx/3wPhiopwMF2ST9Pg3PzVCn6jpHXMYtDBeUAfFtj2wAPRShpeZnCCsXCzJf6TmNvMGPPGGEjQ7swYFVSgdyd338En?cluster=devnet) · [Trades and sweep](https://explorer.solana.com/tx/5kTh5DQeQXMFeHPxFK4hbu7xiZidj17BSn99j73qWU8Bug8CFyvddq5ZPxmjmZNQk5Vf9CxX2iqEJJU3icoorake?cluster=devnet)
+- Live demo for the hackathon judges. [Open Shill me](https://shill-me-dev3pack.gabrululu.chatgpt.site/?mint=6L9qwr4msYreMh4QL9RmKiACRGhWTwa4XXvfu9KThivW)
 - Demo video shows the E2E run using a local Solana validator. [Download demo video](app/public/demo.mp4) · [Watch on Sites](https://shill-me-dev3pack.gabrululu.chatgpt.site/demo.mp4)
 
 ## Architecture
