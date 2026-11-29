@@ -2,14 +2,21 @@
 
 **Trading fees fund creator campaigns. Shill me is a Solana Token-2022 attention token for startups.** Each transfer sends a fee into Token-2022 withheld balances. Anyone can sweep the fees into a program-controlled treasury. The startup reserves budgets and vets creators. The verifier reviews published posts. An approved submission releases a fixed payout to the creator’s Token-2022 associated token account.
 
-Built for the Dev3pack Solana hackathon and the Request for Startups idea of directing token trading revenue to marketing. Everything runs on **Solana Devnet**.
+Built for the Dev3pack Solana hackathon and the Request for Startups idea of directing token trading revenue to marketing. Everything runs on **Solana Devnet**. Open source under the [MIT License](LICENSE).
+
+## How Solana and AI each do real work
+
+- **AI decides; it never holds the money.** An autonomous verifier agent reads each submitted post with Firecrawl, checks the codes and the author, and asks an AI judge whether it is original and relevant. It signs its verdict with its own Solana key and explains it in English and Spanish.
+- **Solana enforces; it never trusts the agent blindly.** The Anchor program pays only a fixed amount, only to the creator’s own token account, only within the campaign’s budget, deadline and post limit. The treasury is a PDA nobody can sign for. Trading fees from the Token-2022 transfer-fee extension fund it.
+- **Every AI decision is verifiable.** The agent commits `SHA-256(markdown + scrapeId)` on-chain and publishes the evidence. The app recomputes the hash in the browser and shows *Evidence verified* next to each result.
+- **Firecrawl keeps watching.** Paid posts are re-checked with Firecrawl change tracking, so the app shows whether a paid post is still online, unchanged and still carrying the campaign codes.
 
 ## Live deployment
 
 | Part | Where | URL |
 | --- | --- | --- |
 | Web app (Next.js) | Vercel | [shill-me.vercel.app](https://shill-me.vercel.app/) · English: [?lang=en](https://shill-me.vercel.app/?lang=en) |
-| Verifier + gasless sponsor | Railway (Docker) | [shill-me.up.railway.app/health](https://shill-me.up.railway.app/health) |
+| Verifier + gasless sponsor + public evidence | Railway (Docker) | [shill-me.up.railway.app/health](https://shill-me.up.railway.app/health) · `/evidence/<submission>` |
 | Anchor program | Solana Devnet | [`J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF`](https://explorer.solana.com/address/J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF?cluster=devnet) |
 
 ### Devnet addresses
@@ -66,14 +73,16 @@ The browser (Vercel) reads Solana RPC directly and signs with the connected acco
 │       └── i18n.tsx         language provider and ES/EN switch
 ├── agent/                   verifier + sponsor service → Railway
 │   ├── service.ts           hosted entry point: both in one process
-│   ├── index.ts             verifier loop (Firecrawl + AI SDK judge)
-│   ├── sponsor.ts           gasless submission HTTP service, /health
+│   ├── index.ts             verifier loop (Firecrawl + AI SDK judge) and Firecrawl monitoring
+│   ├── sponsor.ts           HTTP: gasless submissions, /health, /evidence/<submission>
+│   ├── evidence.ts          evidence store (one JSON file per decision)
 │   └── health.ts            shared liveness state
 ├── shared/                  code used by the app, the agent and the scripts
 │   ├── shill_me.json        generated IDL
 │   ├── shill_me-idl.ts      generated client type
 │   ├── addresses.ts         PDA derivation
 │   ├── posts.ts             URL normalization and codes
+│   ├── evidence.ts          public evidence format and hash preimage
 │   ├── sponsor.ts           sponsored submit_post transaction builder
 │   └── trades.ts            trade simulation
 ├── scripts/                 create-mint, simulate-trades, e2e, test-fees, runtime
@@ -81,7 +90,8 @@ The browser (Vercel) reads Solana RPC directly and signs with the connected acco
 ├── Dockerfile · railway.json  service image and Railway settings
 ├── .dockerignore · .railwayignore · .vercelignore  keep secrets out of every upload
 ├── package.json · pnpm-workspace.yaml · pnpm-lock.yaml  pnpm workspace (root + app)
-└── .env.example             local, Railway and Vercel variables
+├── .env.example             local, Railway and Vercel variables
+└── LICENSE                  MIT
 ```
 
 Secrets live only in the root `.env` and in `.shill-me/` (keypairs). Both are ignored by git, Docker, Railway and Vercel.
@@ -126,6 +136,8 @@ solana-keygen pubkey .shill-me/verifier.json
 | `AGENT_LLM_MODEL` | A `provider/model` from the [model catalog](https://vercel.com/ai-gateway/models). Template: `openai/gpt-4.1-mini`. |
 | `SPONSOR_PORT` · `SPONSOR_ALLOWED_ORIGINS` | Local sponsor port (`8787`) and CORS origins (`http://localhost:3000`). |
 | `SHILL_ME_AGENT_LOG` | Local JSON log. Default `.shill-me/agent-log.json`. |
+| `SHILL_ME_EVIDENCE_DIR` | Public evidence store, one JSON file per decision. Default `.shill-me/evidence`. |
+| `MONITOR_INTERVAL_HOURS` · `MONITOR_MAX_PER_RUN` | How often each paid post is re-checked with Firecrawl (`12`; `0` disables) and how many per pass (`10`). |
 
 Keypair variables accept a file path locally or the keypair itself (the `[12,34,…]` JSON array, or base58) on hosted platforms.
 
@@ -170,10 +182,14 @@ The `Dockerfile` builds an image with only `agent/`, `shared/` and `scripts/runt
    VERIFIER_KEYPAIR=<contents of .shill-me/verifier.json>
    SPONSOR_KEYPAIR=<contents of .shill-me/sponsor.json>
    SPONSOR_ALLOWED_ORIGINS=https://shill-me.vercel.app,http://localhost:3000
+   SHILL_ME_EVIDENCE_DIR=/data/evidence
+   RAILWAY_RUN_UID=0
    ```
 
+   Add a **Volume** mounted at `/data` so published evidence survives restarts. `RAILWAY_RUN_UID=0` lets the process write to the root-owned volume. Without a volume, evidence lives in `/tmp` until the next restart; `/health` reports `"evidence":{"persistent":…}`.
+
 3. **Networking** → generate a domain on port `8080`.
-4. Check `https://<domain>/health` returns `{"ok":true,…}`. It reports the sponsor address and the verifier’s last poll, and returns 503 when the verifier has not completed a poll for 2 minutes.
+4. Check `https://<domain>/health` returns `{"ok":true,…}`. It reports the sponsor address, the verifier’s last poll, the monitoring pass and whether evidence is persistent, and returns 503 when the verifier has not completed a poll for 2 minutes.
 
 | Symptom in the logs | Fix |
 | --- | --- |
@@ -241,6 +257,28 @@ With the pool authority wallet connected, **Campañas** shows the forms to creat
 
 The interface is in Spanish and English. It follows `?lang=es|en`, then the visitor’s saved choice, then the browser language; the header has an ES/EN switch. Strings live in `app/lib/messages.ts`: the `es` dictionary defines the keys and TypeScript requires every key in `en`.
 
+## Verifiable AI decisions
+
+Each review publishes a record at `GET /evidence/<submission>` on the service (public, any origin):
+
+| Field | Content |
+| --- | --- |
+| `decision` | Approve or reject, reason code, the judge’s own reason in English and Spanish, `rules` or `ai`, and the model ID |
+| `evidence` | Firecrawl `scrapeId`, the scraped Markdown, HTTP status, detected topic, and the checks: campaign code, wallet code, detected author and whether it matches the approved handle |
+| `evidenceHash` · `tx` | The hash committed by `attest_and_pay` and the transaction |
+| `monitoring` | The latest Firecrawl re-checks of a paid post |
+
+The **Resultados** and **Mis publicaciones** cards fetch that record, recompute `SHA-256(markdown + scrapeId)` with Web Crypto and compare it with the hash stored in the submission account. They show *Evidence verified*, the agent’s reason, each check, and an expandable view of exactly what the agent read. A record that does not match the on-chain hash is flagged. Decisions made by rules before scraping (unsupported URL, closed campaign, removed creator) commit the hash of empty evidence, which also verifies.
+
+## Firecrawl integration
+
+| Use | How |
+| --- | --- |
+| Review | `scrape` with `maxAge: 0`, Markdown, JSON extraction (author, codes, topic) and `changeTracking` (`git-diff`, tag `shill-me`). The review scrape becomes the change-tracking baseline. |
+| Monitoring | Every `MONITOR_INTERVAL_HOURS`, each paid post is scraped again with the same tag. Firecrawl answers `same`, `changed` or `removed`; the agent also checks the codes are still present. The result appears under **Seguimiento** on the post’s card. |
+
+A review costs about 5 Firecrawl credits and a monitoring check 1 credit.
+
 ## Gasless submissions
 
 The sponsor acts as fee payer and, in the same transaction, transfers the creator exactly the rent that `submit_post` locks in the submission and URL-claim accounts (3,159,760 lamports). The creator signs only `submit_post`, and their balance starts and ends at zero. No program change is required.
@@ -258,7 +296,7 @@ pnpm agent --once
 2. Firecrawl scrapes the HTTPS URL with `maxAge: 0`, Markdown and JSON extraction for the author handle, campaign code, wallet code and topic.
 3. The agent checks HTTP 200, the resolved URL, the vetted handle and exact occurrences of the campaign code and the first six characters of the creator’s wallet address. Supported domains are dev.to, Hashnode, Substack, GitHub Gist and best-effort X. X returns Grok-processed content and costs 30 base credits or 34 with JSON extraction. Instagram, LinkedIn and Reddit are outside Shill me’s allowlist. [Firecrawl billing](https://github.com/firecrawl/firecrawl-docs/blob/main/billing.mdx#x-xcom-billing)
 4. The Vercel AI SDK asks the judge for structured approval and a short relevance or spam reason. Service errors leave the submission pending for retry.
-5. The verifier signs `attest_and_pay` and commits `SHA-256(UTF-8(markdown + scrapeId))` for scraped content. Rejections before scraping commit the empty-evidence hash. The **Resultados** page reads the on-chain status and reason code directly and locates the attestation in transaction history.
+5. The verifier signs `attest_and_pay` and commits `SHA-256(UTF-8(markdown + scrapeId))` for scraped content. Rejections before scraping commit the empty-evidence hash. It then publishes the evidence record described in [Verifiable AI decisions](#verifiable-ai-decisions). The **Resultados** page reads the on-chain status and reason code directly, locates the attestation in transaction history and verifies the evidence.
 
 ## On-chain security
 
@@ -288,3 +326,7 @@ RPC_URL=http://127.0.0.1:8899 pnpm e2e
 ```
 
 On the home page, **Detalles técnicos → Probar la protección del fondo** runs a real RPC simulation of a Token-2022 transfer signed as the authority. The failure is expected, and no transaction is sent. **Simular movimientos de SHILL** emulates trade flow with two real wallet transfers; it does not use a DEX or represent market volume. The E2E script signs controlled attestations with a test verifier to exercise the payout checks. A live editorial review requires API credentials and a published post containing both codes.
+
+## License
+
+[MIT](LICENSE) © 2026 Jennifer Gabriela

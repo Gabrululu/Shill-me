@@ -13,9 +13,10 @@ import { simulateTradesWithWallet } from "../../shared/trades.ts";
 import {
   AppError, accessRequestLink, attestTransaction, canAirdrop, closeCampaign, configuredMint, createCampaign, endpoint, explorer, netAmount,
   programId, requestTestSol, selectMint, setPaused, snapshot, submitLamports, submitPost, sweepFees, tryAuthorityWithdrawal,
-  vetCreator, writer,
+  verifiedEvidence, evidenceUrl, vetCreator, writer,
 } from "../lib/shill-me";
-import type { Campaign, Row, Snapshot, Submission, Wallet } from "../lib/shill-me";
+import type { Campaign, EvidenceView, Row, Snapshot, Submission, Wallet } from "../lib/shill-me";
+import type { MonitorCheck } from "../../shared/evidence.ts";
 import { I18nProvider, useI18n } from "../lib/i18n";
 import type { MessageKey } from "../lib/messages";
 import { AccountButton } from "./account-button";
@@ -577,34 +578,93 @@ const reasons: Record<number, MessageKey> = {
   1: "reason1", 2: "reason2", 3: "reason3", 4: "reason4", 5: "reason5", 6: "reason6", 7: "reason7",
 };
 
+function Mark({ ok }: { ok: boolean }) {
+  return <span aria-hidden className={ok ? "text-success" : "text-destructive"}>{ok ? "✓" : "✗"}</span>;
+}
+
+const monitorText: Record<MonitorCheck["status"], MessageKey> = {
+  same: "monitorSame", new: "monitorNew", changed: "monitorChanged", removed: "monitorRemoved", error: "monitorError",
+};
+
 function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campaign>[] }) {
-  const { t } = useI18n();
+  const { t, lang, date } = useI18n();
   const entry = row.account;
   const campaign = campaigns.find(({ publicKey }) => publicKey.equals(entry.campaign))?.account;
   const [tx, setTx] = useState<string | null>(null);
+  const [view, setView] = useState<EvidenceView | "error">();
   const publicKey = row.publicKey;
   const key = publicKey.toBase58();
   const reviewed = !entry.status.pending;
+  const onChainHash = entry.evidenceHash;
   useEffect(() => {
     if (!reviewed) return;
     let active = true;
-    void attestTransaction(publicKey).then((signature) => { if (active) setTx(signature); }).catch(() => {});
+    const submission = new PublicKey(key);
+    void attestTransaction(submission).then((signature) => { if (active) setTx(signature); }).catch(() => {});
+    void verifiedEvidence(submission, onChainHash).then((value) => { if (active) setView(value); })
+      .catch(() => { if (active) setView("error"); });
     return () => { active = false; };
-  }, [reviewed, publicKey]);
+    // The on-chain hash never changes after review, so the submission key identifies the request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewed, key]);
   const status: MessageKey = entry.status.paid ? "statusPaid" : entry.status.rejected ? "statusRejected" : "statusPending";
-  const reason = entry.status.rejected ? reasons[entry.reasonCode] ?? "reasonOther" : null;
+  const record = view && view !== "error" ? view.record : null;
+  const decision = record?.decision;
+  const aiReason = decision?.judge === "ai" ? (lang === "es" ? decision.reasonEs ?? decision.reason : decision.reason) : null;
+  const reason = entry.status.rejected && !aiReason ? reasons[entry.reasonCode] ?? "reasonOther" : null;
+  const checks = record?.evidence.checks;
+  const lastCheck = record?.monitoring.at(-1);
+  const link = evidenceUrl(publicKey);
   return (
-    <article className={panel + " space-y-2"}>
+    <article className={panel + " space-y-3"}>
       <div className="flex flex-wrap justify-between gap-2">
         <h3 className="font-semibold">{campaign?.code ?? t("campaign")}</h3>
         <span className={entry.status.paid ? "text-success" : entry.status.rejected ? "text-destructive" : "text-primary"}>{t(status)}</span>
       </div>
       <p className="break-all text-sm">{entry.url}</p>
       <p className="text-sm text-muted-foreground">{t("account")} <Address value={entry.creator.toBase58()}>{entry.creator.toBase58().slice(0, 8)}…</Address></p>
+      {aiReason && <p className="text-sm"><span className="font-semibold">{t("agentReason")}:</span> {aiReason}</p>}
       {reason && <p className="text-sm">{t(reason)}</p>}
+      {checks && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          <li><Mark ok={checks.campaignCode} /> {t("checkCampaignCode")}</li>
+          <li><Mark ok={checks.walletCode} /> {t("checkWalletCode")}</li>
+          <li><Mark ok={checks.authorMatches} /> {t("checkAuthor")}: <span className="font-mono">{checks.authorHandle ?? t("checkAuthorNone")}</span></li>
+        </ul>
+      )}
+      {reviewed && view && (
+        <p className="text-sm" role="status">
+          {view === "error" || view.verified === null ? <span className="text-muted-foreground">{t("evidenceMissing")}</span>
+            : view.verified ? <><Mark ok /> {t(record?.evidence.markdown ? "evidenceVerified" : "evidenceEmpty")}</>
+            : <><Mark ok={false} /> {t("evidenceMismatch")}</>}
+        </p>
+      )}
+      {entry.status.paid && record && (
+        <p className="text-sm">
+          <span className="font-semibold">{t("monitorLabel")}:</span>{" "}
+          {lastCheck ? <>
+            <Mark ok={lastCheck.status === "same" || lastCheck.status === "new"} /> {t(monitorText[lastCheck.status])}
+            {lastCheck.codesPresent === false && <> · {t("monitorCodesGone")}</>}
+            <span className="text-muted-foreground"> · {t("monitorChecked", { date: date(new Date(lastCheck.checkedAt)) })}</span>
+          </> : <span className="text-muted-foreground">{t("monitorPending")}</span>}
+        </p>
+      )}
+      {record?.evidence.markdown && (
+        <details className="text-sm">
+          <summary className="cursor-pointer font-semibold">{t("evidenceDetails")}</summary>
+          <dl className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr]">
+            {record.evidence.topic && <><dt className="text-muted-foreground">{t("evidenceTopic")}</dt><dd>{record.evidence.topic}</dd></>}
+            {decision?.model && <><dt className="text-muted-foreground">{t("evidenceModel")}</dt><dd className="font-mono">{decision.model}</dd></>}
+            <dt className="text-muted-foreground">{t("evidenceScrape")}</dt><dd className="break-all font-mono">{record.evidence.scrapeId}</dd>
+            <dt className="text-muted-foreground">SHA-256</dt><dd className="break-all font-mono">{record.evidenceHash}</dd>
+          </dl>
+          <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-sm border border-border bg-background p-3 text-xs">{record.evidence.markdown.slice(0, 2000)}{record.evidence.markdown.length > 2000 ? "\n…" : ""}</pre>
+        </details>
+      )}
       <div className="flex flex-wrap gap-4 text-sm">
         <Address value={key}>{t("recordOnChain")}</Address>
         {tx && <a href={explorer("tx", tx)} target="_blank" rel="noreferrer" className="text-primary underline">{t("receipt")}</a>}
+        {record && link && <a href={link} target="_blank" rel="noreferrer" className="text-primary underline">{t("evidenceJson")}</a>}
       </div>
     </article>
   );

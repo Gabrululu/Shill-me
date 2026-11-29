@@ -9,6 +9,7 @@ import { postUrl } from "../shared/posts.ts";
 import { SUBMISSION_SPACE, URL_CLAIM_SPACE, sponsoredSubmitTransaction } from "../shared/sponsor.ts";
 import type { SponsorInfo } from "../shared/sponsor.ts";
 import { client, loadKeypair } from "../scripts/runtime.ts";
+import { evidenceStore, getEvidence } from "./evidence.ts";
 import { health } from "./health.ts";
 
 function required(name: string) {
@@ -137,7 +138,18 @@ createServer(async (request, response) => {
       // Unhealthy when the verifier loop runs in this process but has not completed a poll in 2 minutes.
       const lastTick = health.verifier?.lastTickAt ? Date.parse(health.verifier.lastTickAt) : null;
       const stale = health.verifier !== null && (lastTick === null ? process.uptime() > 120 : Date.now() - lastTick > 120_000);
-      return send(response, stale ? 503 : 200, { ok: !stale, sponsor: info.feePayer, verifier: health.verifier });
+      return send(response, stale ? 503 : 200, {
+        ok: !stale, sponsor: info.feePayer, verifier: health.verifier, monitor: health.monitor,
+        evidence: { persistent: evidenceStore.persistent },
+      });
+    }
+    // Public verifier evidence: anyone can recompute the on-chain hash, so any origin may read it.
+    const evidencePath = request.url?.match(/^\/evidence\/([^/?#]+)/);
+    if (request.method === "GET" && evidencePath) {
+      response.setHeader("access-control-allow-origin", "*");
+      response.setHeader("cache-control", "public, max-age=30");
+      const record = await getEvidence(decodeURIComponent(evidencePath[1]));
+      return record ? send(response, 200, record) : send(response, 404, { error: "not_found" });
     }
     if (request.method === "GET") return send(response, 200, info);
     if (request.method !== "POST") return send(response, 405, { error: "method_not_allowed" });

@@ -8,6 +8,8 @@ import type { TransferFee } from "@solana/spl-token";
 import { Connection, LAMPORTS_PER_SOL, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { campaignAddress, creatorAddress, poolAddress, submissionAddress, tokenAddress, urlAddress } from "../../shared/addresses.ts";
 import { postUrl } from "../../shared/posts.ts";
+import { evidencePreimage } from "../../shared/evidence.ts";
+import type { EvidenceRecord } from "../../shared/evidence.ts";
 import { sponsoredSubmitTransaction } from "../../shared/sponsor.ts";
 import type { SponsorInfo } from "../../shared/sponsor.ts";
 import type { MessageKey } from "./messages";
@@ -326,3 +328,24 @@ export function accessRequestLink(wallet: PublicKey, handle: string) {
   url.searchParams.set("handle", handle);
   return url.href + "#habilitar";
 }
+
+export type EvidenceView = { record: EvidenceRecord | null; verified: boolean | null };
+
+/**
+ * Fetches the verifier's published evidence and recomputes SHA-256(markdown + scrapeId) in the browser.
+ * `verified` compares that hash with the one committed on-chain: null when no evidence is published.
+ */
+export async function verifiedEvidence(submission: PublicKey, onChainHash: number[]): Promise<EvidenceView> {
+  if (!sponsorUrl) return { record: null, verified: null };
+  const response = await fetch(`${sponsorUrl.replace(/\/$/, "")}/evidence/${submission.toBase58()}`);
+  if (response.status === 404) return { record: null, verified: null };
+  if (!response.ok) throw new Error("evidence unavailable");
+  const record = await response.json() as EvidenceRecord;
+  if (record.submission !== submission.toBase58() || !record.decision) return { record, verified: null };
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(evidencePreimage(record))));
+  const hex = (bytes: ArrayLike<number>) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return { record, verified: hex(digest) === hex(onChainHash) };
+}
+
+export const evidenceUrl = (submission: PublicKey) =>
+  sponsorUrl ? `${sponsorUrl.replace(/\/$/, "")}/evidence/${submission.toBase58()}` : null;
