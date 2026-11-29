@@ -548,7 +548,8 @@ function Creator({ data, wallet, busy, run, signIn }: { data: Snapshot; wallet?:
   const code = address ? walletCode(address) : undefined;
   const codes = campaign && code ? t("codesText", { campaign: campaign.account.code, code }) : undefined;
   // A sponsor pays the network fee and rent, so the creator never needs SOL.
-  const funded = data.sponsored || data.lamports === null || data.lamports >= submitLamports;
+  const walletFunded = data.lamports !== null && data.lamports >= submitLamports;
+  const funded = data.sponsored || data.lamports === null || walletFunded;
   const ready = !!wallet && data.vetted && funded;
   const steps: { title: MessageKey; description: MessageKey; done: boolean }[] = [
     { title: "stepConnect", description: "stepConnectBody", done: !!wallet },
@@ -570,7 +571,9 @@ function Creator({ data, wallet, busy, run, signIn }: { data: Snapshot; wallet?:
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
           if (!wallet || !ready) return;
-          formAction(event, run, (form) => submitPost(wallet, form), "submitted");
+          const submitter = (event.nativeEvent as SubmitEvent).submitter;
+          const payWithWallet = submitter?.getAttribute("value") === "wallet";
+          formAction(event, run, (form) => submitPost(wallet, form, payWithWallet), "submitted");
         }}>
           <label className="block text-sm font-semibold">{t("campaign")}
             <select className={field} name="campaign" required disabled={!open.length}
@@ -594,7 +597,12 @@ function Creator({ data, wallet, busy, run, signIn }: { data: Snapshot; wallet?:
             <>
               <PostUrlField />
               <p className="text-sm text-muted-foreground">{t("confirmHint")}{data.sponsored && <> {t("gaslessHint")}</>}</p>
-              <button type="submit" className={primary} disabled={busy}>{t(busy ? "submitting" : "submit")}</button>
+              <div className="flex flex-wrap gap-3">
+                <button type="submit" className={primary} disabled={busy}>{t(busy ? "submitting" : "submit")}</button>
+                {data.sponsored && walletFunded && (
+                  <button type="submit" value="wallet" className={button} disabled={busy}>{t("submitWithSol")}</button>
+                )}
+              </div>
             </>
           )}
           {wallet && !ready && campaign && <p className="text-sm text-muted-foreground">{t("completeSteps")}</p>}

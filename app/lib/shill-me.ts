@@ -242,17 +242,19 @@ async function sponsoredSubmit(wallet: Wallet, info: SponsorInfo, campaign: Publ
   return result.signature;
 }
 
-export async function submitPost(wallet: Wallet, form: FormData) {
+export async function submitPost(wallet: Wallet, form: FormData, payWithWallet = false) {
   const { pool } = scope();
   const campaign = new PublicKey(String(form.get("campaign")));
   const url = postUrl(String(form.get("url"))).href;
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(new TextEncoder().encode(url))));
-  const sponsor = await sponsorInfo();
+  const sponsor = payWithWallet ? null : await sponsorInfo();
   if (sponsor) return sponsoredSubmit(wallet, sponsor, campaign, url, hash);
+  const submission = submissionAddress(programId, campaign, wallet.publicKey);
+  if (await reader.account.submission.fetchNullable(submission)) throw new AppError("alreadySubmitted");
   return writer(wallet).methods.submitPost(url, Array.from(hash)).accountsStrict({
     pool, campaign, creator: wallet.publicKey,
     creatorEntry: creatorAddress(programId, pool, wallet.publicKey),
-    submission: submissionAddress(programId, campaign, wallet.publicKey),
+    submission,
     urlClaim: urlAddress(programId, campaign, hash), systemProgram: SystemProgram.programId,
   }).rpc();
 }
