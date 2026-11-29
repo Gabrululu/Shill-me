@@ -1,7 +1,7 @@
 "use client";
 
 import { useAnchorWallet, ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
-import { WalletModalProvider, BaseWalletMultiButton as WalletMultiButton } from "@solana/wallet-adapter-react-ui";
+import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
 import { PublicKey } from "@solana/web3.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,6 +18,8 @@ import {
 import type { Campaign, Row, Snapshot, Submission, Wallet } from "../lib/shill-me";
 import { I18nProvider, useI18n } from "../lib/i18n";
 import type { MessageKey } from "../lib/messages";
+import { AccountButton } from "./account-button";
+import type { Social } from "./account-button";
 import { Header, Hero } from "./shell";
 import type { ScreenName } from "./shell";
 
@@ -47,7 +49,7 @@ export default function Workspace({ screen }: { screen: ScreenName }) {
         <WalletProvider wallets={wallets} autoConnect>
           <WalletModalProvider>
             {SocialAccount ? (
-              <SocialAccount>{(account, controls) => <Content screen={screen} account={account} socialControls={controls} />}</SocialAccount>
+              <SocialAccount>{(social) => <Content screen={screen} social={social} />}</SocialAccount>
             ) : <Content screen={screen} />}
           </WalletModalProvider>
         </WalletProvider>
@@ -56,14 +58,11 @@ export default function Workspace({ screen }: { screen: ScreenName }) {
   );
 }
 
-function Content({ screen, account, socialControls }: { screen: ScreenName; account?: Wallet; socialControls?: ReactNode }) {
+function Content({ screen, social }: { screen: ScreenName; social?: Social }) {
   const { t } = useI18n();
   const existingAccount = useAnchorWallet();
-  const wallet = account ?? existingAccount;
-  const existingControls = <WalletMultiButton labels={{
-    "no-wallet": t("walletConnect"), "has-wallet": t("walletConnect"), connecting: t("walletConnecting"),
-    "copy-address": t("walletCopy"), copied: t("walletCopied"), "change-wallet": t("walletChange"), disconnect: t("walletDisconnect"),
-  }} />;
+  // A Google / Apple session takes precedence over a connected browser wallet.
+  const wallet = social?.authenticated ? social.account : existingAccount;
   const identity = wallet?.publicKey.toBase58();
   const key = useMemo(() => identity ? new PublicKey(identity) : null, [identity]);
   const [data, setData] = useState<Snapshot>();
@@ -106,10 +105,10 @@ function Content({ screen, account, socialControls }: { screen: ScreenName; acco
     }
   }, []);
   const isAuthority = !!(wallet && data?.pool.authority.equals(wallet.publicKey));
-  const signIn = socialControls ?? existingControls;
+  const signIn = <AccountButton social={social} align="start" />;
   return (
     <>
-      <Header screen={screen}>{socialControls}{!account && existingControls}</Header>
+      <Header screen={screen}><AccountButton social={social} /></Header>
       {screen === "dashboard" && <Hero />}
       <main className="mx-auto max-w-7xl space-y-6 px-5 py-8 md:py-10">
         {screen !== "dashboard" && <PageTitle screen={screen} />}
