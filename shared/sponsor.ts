@@ -23,7 +23,7 @@ export type SponsoredSubmit = {
  * The sponsor service rebuilds this transaction from the same inputs and signs only an exact match.
  */
 export async function sponsoredSubmitTransaction(
-  program: Program<ShillMe>, input: SponsoredSubmit, includeComputeBudget = true,
+  program: Program<ShillMe>, input: SponsoredSubmit, budget: "none" | "limit" | "fixed" = "fixed",
 ) {
   const submit = await program.methods.submitPost(input.url, input.urlHash).accountsStrict({
     pool: input.pool, campaign: input.campaign, creator: input.creator,
@@ -33,8 +33,9 @@ export async function sponsoredSubmitTransaction(
     systemProgram: SystemProgram.programId,
   }).instruction();
   const transaction = new Transaction({ feePayer: input.sponsor, recentBlockhash: input.blockhash });
-  // Set a fixed limit so wallets do not need to add priority-fee instructions while signing.
-  if (includeComputeBudget) transaction.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }));
+  // Declare both settings so the wallet can display the sponsor's fee as supplied.
+  if (budget !== "none") transaction.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }));
+  if (budget === "fixed") transaction.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 0 }));
   return transaction.add(
     SystemProgram.transfer({ fromPubkey: input.sponsor, toPubkey: input.creator, lamports: input.rentLamports }),
     submit,

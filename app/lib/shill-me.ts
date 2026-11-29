@@ -233,12 +233,25 @@ async function sponsoredSubmit(wallet: Wallet, info: SponsorInfo, campaign: Publ
     sponsor: new PublicKey(info.feePayer), creator: wallet.publicKey, pool: scope().pool, campaign,
     url, urlHash: Array.from(hash), rentLamports: info.rentLamports, blockhash,
   });
-  const expectedMessage = tx.serializeMessage();
-  const signed = await wallet.signTransaction(tx);
-  if (!expectedMessage.equals(signed.serializeMessage())) throw new AppError("sponsoredTransactionChanged");
+  // Keep the legacy wire format while preserving the compiled message that the wallet signs.
+  const unsigned = new VersionedTransaction(tx.compileMessage());
+  const expectedMessage = Uint8Array.from(unsigned.message.serialize());
+  const expectedPrograms = tx.instructions.map(({ programId }) => programId.toBase58());
+  const signed = await wallet.signTransaction(unsigned);
+  const signedMessage = signed.message.serialize();
+  if (signedMessage.length !== expectedMessage.length || signedMessage.some((byte, index) => byte !== expectedMessage[index])) {
+    console.warn("Sponsored submission changed by wallet", {
+      expectedPrograms,
+      signedPrograms: signed.message.compiledInstructions.map(
+        ({ programIdIndex }) => signed.message.staticAccountKeys[programIdIndex]?.toBase58(),
+      ),
+      blockhashChanged: blockhash !== signed.message.recentBlockhash,
+    });
+    throw new AppError("sponsoredWalletChanged");
+  }
   const response = await fetch(sponsorUrl, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ transaction: base64(signed.serialize({ requireAllSignatures: false, verifySignatures: false })) }),
+    body: JSON.stringify({ transaction: base64(signed.serialize()) }),
   }).catch(() => { throw new AppError("sponsorUnavailable"); });
   const result = await response.json().catch(() => ({})) as { signature?: string; error?: string };
   if (!response.ok || !result.signature) throw new AppError(sponsorErrors[result.error ?? ""] ?? "sponsorUnavailable");

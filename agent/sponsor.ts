@@ -82,8 +82,8 @@ async function sponsorSubmission(encoded: unknown) {
   }
   const instructionCount = tx.instructions.length;
   const submit = tx.instructions.at(-1);
-  // Keep accepting the exact two-instruction transaction from older web builds.
-  if (![2, 3].includes(instructionCount) || !submit?.programId.equals(program.programId) || !tx.recentBlockhash) {
+  // Rebuild the current format and the two formats sent by older web builds.
+  if (![2, 3, 4].includes(instructionCount) || !submit?.programId.equals(program.programId) || !tx.recentBlockhash) {
     throw new Refusal(400, "unexpected_instructions");
   }
   const decoded = instructions.decode(submit.data) as { name: string; data: Record<string, unknown> } | null;
@@ -104,7 +104,7 @@ async function sponsorSubmission(encoded: unknown) {
   const expected = await sponsoredSubmitTransaction(program, {
     sponsor: sponsor.publicKey, creator, pool, campaign, url, urlHash: urlHash as number[],
     rentLamports, blockhash: tx.recentBlockhash,
-  }, instructionCount === 3);
+  }, instructionCount === 2 ? "none" : instructionCount === 3 ? "limit" : "fixed");
   if (!expected.serializeMessage().equals(tx.serializeMessage())) throw new Refusal(400, "transaction_mismatch");
   const creatorSignature = tx.signatures.find(({ publicKey }) => publicKey.equals(creator))?.signature;
   if (!creatorSignature || !tx.verifySignatures(false)) throw new Refusal(400, "missing_creator_signature");
