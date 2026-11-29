@@ -1,5 +1,5 @@
 import type { Program } from "@anchor-lang/core";
-import { PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import type { ShillMe } from "./shill_me-idl.ts";
 import { creatorAddress, submissionAddress, urlAddress } from "./addresses.ts";
 
@@ -22,7 +22,9 @@ export type SponsoredSubmit = {
  * exactly the rent that `submit_post` moves into the two new accounts, so the creator needs no SOL.
  * The sponsor service rebuilds this transaction from the same inputs and signs only an exact match.
  */
-export async function sponsoredSubmitTransaction(program: Program<ShillMe>, input: SponsoredSubmit) {
+export async function sponsoredSubmitTransaction(
+  program: Program<ShillMe>, input: SponsoredSubmit, includeComputeBudget = true,
+) {
   const submit = await program.methods.submitPost(input.url, input.urlHash).accountsStrict({
     pool: input.pool, campaign: input.campaign, creator: input.creator,
     creatorEntry: creatorAddress(program.programId, input.pool, input.creator),
@@ -30,7 +32,10 @@ export async function sponsoredSubmitTransaction(program: Program<ShillMe>, inpu
     urlClaim: urlAddress(program.programId, input.campaign, Uint8Array.from(input.urlHash)),
     systemProgram: SystemProgram.programId,
   }).instruction();
-  return new Transaction({ feePayer: input.sponsor, recentBlockhash: input.blockhash }).add(
+  const transaction = new Transaction({ feePayer: input.sponsor, recentBlockhash: input.blockhash });
+  // Set a fixed limit so wallets do not need to add priority-fee instructions while signing.
+  if (includeComputeBudget) transaction.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }));
+  return transaction.add(
     SystemProgram.transfer({ fromPubkey: input.sponsor, toPubkey: input.creator, lamports: input.rentLamports }),
     submit,
   );

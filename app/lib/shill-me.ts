@@ -217,6 +217,7 @@ export function sponsorInfo() {
 
 const sponsorErrors: Record<string, MessageKey> = {
   already_submitted: "alreadySubmitted", creator_not_vetted: "notVetted", rate_limited: "sponsorBusy",
+  unexpected_instructions: "sponsoredTransactionChanged", transaction_mismatch: "sponsoredTransactionChanged",
   invalid_url: "urlInvalid", simulation_failed: "submitFailed", transaction_failed: "submitFailed",
 };
 
@@ -232,7 +233,9 @@ async function sponsoredSubmit(wallet: Wallet, info: SponsorInfo, campaign: Publ
     sponsor: new PublicKey(info.feePayer), creator: wallet.publicKey, pool: scope().pool, campaign,
     url, urlHash: Array.from(hash), rentLamports: info.rentLamports, blockhash,
   });
+  const expectedMessage = tx.serializeMessage();
   const signed = await wallet.signTransaction(tx);
+  if (!expectedMessage.equals(signed.serializeMessage())) throw new AppError("sponsoredTransactionChanged");
   const response = await fetch(sponsorUrl, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ transaction: base64(signed.serialize({ requireAllSignatures: false, verifySignatures: false })) }),

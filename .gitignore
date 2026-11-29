@@ -10,3 +10,7 @@ target/
 app/out/
 app/next-env.d.ts
 dist/
+
+# Local working docs for the demo video and brand (not published)
+/brandkit.md
+/demo.md
