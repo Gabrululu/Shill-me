@@ -1,10 +1,18 @@
 "use client";
 
+import type { BN } from "@anchor-lang/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { amountText } from "./shill-me";
 import { format, languages } from "./messages";
 import type { Lang, MessageKey } from "./messages";
+
+function amountText(raw: bigint, decimals: number) {
+  const digits = raw.toString().padStart(decimals + 1, "0");
+  if (decimals === 0) return digits;
+  const whole = digits.slice(0, -decimals);
+  const fraction = digits.slice(-decimals).replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
 
 const storageKey = "shill-me-lang";
 
@@ -26,14 +34,15 @@ type I18n = {
   setLang: (lang: Lang) => void;
   t: (key: MessageKey, vars?: Record<string, string | number>) => string;
   /** Formats a raw token amount with the language's digit grouping and decimal separator. */
-  amount: (value: Parameters<typeof amountText>[0], decimals: number) => string;
+  amount: (value: bigint | BN, decimals: number) => string;
   date: (value: Date) => string;
 };
 
 const Context = createContext<I18n | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(initialLang);
+  const [lang, setLangState] = useState<Lang>("es");
+  useEffect(() => { setLangState(initialLang()); }, []);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);

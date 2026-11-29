@@ -325,7 +325,7 @@ solana-test-validator --ledger .shill-me/test-ledger \
 RPC_URL=http://127.0.0.1:8899 pnpm e2e
 ```
 
-On the home page, **Detalles técnicos → Probar la protección del fondo** runs a real RPC simulation of a Token-2022 transfer signed as the authority. The failure is expected, and no transaction is sent. **Simular movimientos de SHILL** emulates trade flow with two real wallet transfers; it does not use a DEX or represent market volume. The E2E script signs controlled attestations with a test verifier to exercise the payout checks. A live editorial review requires API credentials and a published post containing both codes.
+On the home page, **Prueba el fondo → Comprobar la protección** runs a real RPC simulation of a Token-2022 transfer signed as the authority. The failure is expected, and no transaction is sent. **Simular movimientos de SHILL** emulates trade flow with two real wallet transfers; it does not use a DEX or represent market volume. The E2E script signs controlled attestations with a test verifier to exercise the payout checks. A live editorial review requires API credentials and a published post containing both codes.
 
 ## License
 

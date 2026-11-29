@@ -144,14 +144,6 @@ export async function snapshot(screen: string, wallet: PublicKey | null): Promis
     fee: getEpochFee(config, BigInt(epochInfo.epoch)), pending, campaigns, submissions, vetted: vetted?.active === true, lamports, sponsored: sponsor !== null };
 }
 
-export function amountText(raw: bigint | BN, decimals: number) {
-  const digits = raw.toString().padStart(decimals + 1, "0");
-  if (decimals === 0) return digits;
-  const whole = digits.slice(0, -decimals);
-  const fraction = digits.slice(-decimals).replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : whole;
-}
-
 export function tokenAmount(input: string, decimals: number) {
   const amount = input.trim().replace(",", ".");
   if (!/^\d+(?:\.\d+)?$/.test(amount)) throw new AppError("amountInvalid");

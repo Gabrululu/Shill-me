@@ -4,25 +4,24 @@ import { useAnchorWallet, ConnectionProvider, WalletProvider } from "@solana/wal
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter, SolflareWalletAdapter } from "@solana/wallet-adapter-wallets";
 import { PublicKey } from "@solana/web3.js";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { postUrl, walletCode } from "../../shared/posts.ts";
 import { simulateTradesWithWallet } from "../../shared/trades.ts";
 import {
   AppError, accessRequestLink, attestTransaction, canAirdrop, closeCampaign, configuredMint, createCampaign, endpoint, explorer, netAmount,
-  programId, requestTestSol, selectMint, setPaused, snapshot, submitLamports, submitPost, sweepFees, tryAuthorityWithdrawal,
+  requestTestSol, selectMint, setPaused, snapshot, submitLamports, submitPost, sweepFees, tryAuthorityWithdrawal,
   verifiedEvidence, evidenceUrl, vetCreator, writer,
 } from "../lib/shill-me";
 import type { Campaign, EvidenceView, Row, Snapshot, Submission, Wallet } from "../lib/shill-me";
 import type { MonitorCheck } from "../../shared/evidence.ts";
-import { I18nProvider, useI18n } from "../lib/i18n";
+import { useI18n } from "../lib/i18n";
 import type { MessageKey } from "../lib/messages";
 import { AccountButton } from "./account-button";
 import type { Social } from "./account-button";
-import { Audiences, Faq, Footer, Hero, HowItWorks, Trust } from "./home";
-import { Header } from "./shell";
+import { Audiences, Faq, Trust } from "./home";
 import type { ScreenName } from "./shell";
 
 const panel = "rounded-sm border border-border bg-card p-5 sm:p-6";
@@ -30,37 +29,35 @@ const button = "min-h-11 rounded-sm border border-border bg-secondary px-4 py-2 
 const primary = "min-h-11 rounded-sm bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:brightness-110";
 const field = "mt-2 w-full rounded-sm border border-input bg-background px-3 py-2 text-base text-foreground";
 
-function AccessLoading() {
-  const { t } = useI18n();
-  return <p role="status" className="p-5">{t("loadingAccess")}</p>;
-}
-
 const SocialAccount = process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim()
-  ? dynamic(() => import("./social-account"), { loading: () => <AccessLoading /> })
+  ? lazy(() => import("./social-account"))
   : null;
 
 /** Notices keep a message key so they follow a language switch. */
 type Notice = { message: MessageKey; vars?: Record<string, string | number>; tx?: string; failed?: boolean };
 type Run = (action: () => Promise<Omit<Notice, "failed">>) => Promise<void>;
 
-export default function Workspace({ screen }: { screen: ScreenName }) {
+type WorkspaceProps = { screen: ScreenName; accountSlot: HTMLDivElement | null; loading: ReactNode };
+type ContentProps = Pick<WorkspaceProps, "screen" | "accountSlot"> & { social?: Social };
+
+export default function Workspace({ screen, accountSlot, loading }: WorkspaceProps) {
   const wallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
   return (
-    <I18nProvider>
-      <ConnectionProvider endpoint={endpoint}>
-        <WalletProvider wallets={wallets} autoConnect>
-          <WalletModalProvider>
+    <ConnectionProvider endpoint={endpoint}>
+      <WalletProvider wallets={wallets} autoConnect>
+        <WalletModalProvider>
+          <Suspense fallback={loading}>
             {SocialAccount ? (
-              <SocialAccount>{(social) => <Content screen={screen} social={social} />}</SocialAccount>
-            ) : <Content screen={screen} />}
-          </WalletModalProvider>
-        </WalletProvider>
-      </ConnectionProvider>
-    </I18nProvider>
+              <SocialAccount>{(social) => <Content screen={screen} accountSlot={accountSlot} social={social} />}</SocialAccount>
+            ) : <Content screen={screen} accountSlot={accountSlot} />}
+          </Suspense>
+        </WalletModalProvider>
+      </WalletProvider>
+    </ConnectionProvider>
   );
 }
 
-function Content({ screen, social }: { screen: ScreenName; social?: Social }) {
+function Content({ screen, accountSlot, social }: ContentProps) {
   const { t } = useI18n();
   const existingAccount = useAnchorWallet();
   // A Google / Apple session takes precedence over a connected browser wallet.
@@ -131,22 +128,19 @@ function Content({ screen, social }: { screen: ScreenName; social?: Social }) {
   </>;
   return (
     <>
-      <Header screen={screen}><AccountButton social={social} /></Header>
-      <main>
-        {screen === "dashboard" ? (
-          <Dashboard data={data} wallet={wallet} busy={busy} run={run}>{mintForm}{status}</Dashboard>
-        ) : (
-          <div className="mx-auto max-w-7xl space-y-6 px-5 py-8 md:py-10">
-            <PageTitle screen={screen} />
-            {mintForm}
-            {status}
-            {screen === "campaigns" && data && <Campaigns data={data} wallet={wallet} isAuthority={isAuthority} busy={busy} run={run} signIn={signIn} />}
-            {screen === "creator" && data && dataOwner === identity && <Creator data={data} wallet={wallet} busy={busy} run={run} signIn={signIn} />}
-            {screen === "agent" && data && <AgentLog data={data} />}
-          </div>
-        )}
-      </main>
-      <Footer program={<Address value={programId.toBase58()}>{t("footerProgram")}</Address>} />
+      {accountSlot && createPortal(<AccountButton social={social} />, accountSlot)}
+      {screen === "dashboard" ? (
+        <Dashboard data={data} wallet={wallet} busy={busy} run={run} signIn={signIn}>{mintForm}{status}</Dashboard>
+      ) : (
+        <div className="mx-auto max-w-7xl space-y-6 px-5 py-8 md:py-10">
+          <PageTitle screen={screen} />
+          {mintForm}
+          {status}
+          {screen === "campaigns" && data && <Campaigns data={data} wallet={wallet} isAuthority={isAuthority} busy={busy} run={run} signIn={signIn} />}
+          {screen === "creator" && data && dataOwner === identity && <Creator data={data} wallet={wallet} busy={busy} run={run} signIn={signIn} />}
+          {screen === "agent" && data && <AgentLog data={data} />}
+        </div>
+      )}
       {notice && <Toast notice={notice} onClose={() => setNotice(undefined)} />}
     </>
   );
@@ -203,7 +197,7 @@ function Address({ value, children }: { value: string; children?: ReactNode }) {
   return <a className="break-all text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary" href={explorer("address", value)} target="_blank" rel="noreferrer">{children ?? value}</a>;
 }
 
-function Dashboard({ data, wallet, busy, run, children }: { data?: Snapshot; wallet?: Wallet; busy: boolean; run: Run; children: ReactNode }) {
+function Dashboard({ data, wallet, busy, run, signIn, children }: { data?: Snapshot; wallet?: Wallet; busy: boolean; run: Run; signIn: ReactNode; children: ReactNode }) {
   const { t, amount, lang } = useI18n();
   // Some public RPCs refuse the scan behind "waiting to join the fund"; hide the card instead of showing a dash.
   const stats = ([
@@ -213,13 +207,13 @@ function Dashboard({ data, wallet, busy, run, children }: { data?: Snapshot; wal
     ["statPending", data?.pending, "statPendingNote"],
   ] as const).filter(([, value]) => !data || value !== null);
   const guard = (
-    <button type="button" className={button + " border-destructive/60 text-destructive"} disabled={!data || busy} onClick={() => data && void run(async () => {
+    <button type="button" className={button} disabled={!data || busy} onClick={() => data && void run(async () => {
       await tryAuthorityWithdrawal(data);
       return { message: "guardWorks" };
     })}>{t("testGuard")}</button>
   );
   const tools: [MessageKey, MessageKey, ReactNode][] = [
-    ["simulateTrades", "simulateHelp", <button key="simulate" type="button" className={button} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
+    ["simulateTrades", "simulateHelp", <button key="simulate" type="button" className={primary} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
       const result = await simulateTradesWithWallet(writer(wallet), wallet.publicKey, data.mint);
       return { message: "simulated", vars: { amount: amount(BigInt(result.generatedFees), data.decimals) }, tx: result.signature };
     })}>{t("simulateTrades")}</button>],
@@ -230,9 +224,7 @@ function Dashboard({ data, wallet, busy, run, children }: { data?: Snapshot; wal
   ];
   return (
     <>
-      <Hero />
-      <HowItWorks />
-      <Trust guard={guard} />
+      <Trust guard={<a href="#try-fund" className={button + " inline-flex items-center"}>{t("tryFund")}</a>} />
       <section aria-labelledby="fund-title" className="mx-auto max-w-7xl space-y-6 px-5 py-14 md:py-20">
         <div>
           <h2 id="fund-title" className="font-display text-4xl md:text-5xl">{t("fundTitle")}</h2>
@@ -250,39 +242,45 @@ function Dashboard({ data, wallet, busy, run, children }: { data?: Snapshot; wal
             </article>
           ))}
         </div>
+        <section id="try-fund" aria-labelledby="try-fund-title" className="scroll-mt-36 space-y-4 border-t border-border pt-6 md:scroll-mt-24">
+          <div>
+            <h3 id="try-fund-title" className="font-display text-2xl md:text-3xl">{t("tryFund")}</h3>
+            <p className="mt-2 text-sm text-muted-foreground">{t("tryFundLead")}</p>
+          </div>
+          {!wallet && data && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground">{t("sweepHint")}</p>
+              {signIn}
+            </div>
+          )}
+          <ul className="grid gap-4 md:grid-cols-3">
+            {tools.map(([title, help, control]) => (
+              <li key={title} className={panel + " flex flex-col items-start gap-4"}>
+                <p className="flex-1 text-sm text-muted-foreground">{t(help)}</p>
+                {control}
+              </li>
+            ))}
+          </ul>
+        </section>
+        {data && (
+          <details className={panel + " py-2 sm:py-2"}>
+            <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold marker:text-primary">
+              {t("addresses")}
+            </summary>
+            <dl className="mb-4 mt-3 grid gap-4 text-sm sm:grid-cols-[14rem_1fr]">
+              <dt className="text-muted-foreground">{t("devMint")}</dt><dd><Address value={data.mint.toBase58()} /></dd>
+              <dt className="text-muted-foreground">{t("devPool")}</dt><dd><Address value={data.address.toBase58()} /></dd>
+              <dt className="text-muted-foreground">{t("treasuryAta")}</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
+              <dt className="text-muted-foreground">{t("verifier")}</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
+              <dt className="text-muted-foreground">{t("transferFee")}</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toLocaleString(lang, { minimumFractionDigits: 2 })} % · {t("feeMax")} {amount(data.fee.maximumFee, data.decimals)} SHILL</dd>
+              <dt className="text-muted-foreground">{t("feesSwept")}</dt><dd>{amount(data.pool.totalSwept, data.decimals)} SHILL</dd>
+              <dt className="text-muted-foreground">{t("status")}</dt><dd>{t(data.pool.paused ? "paused" : "active")}</dd>
+            </dl>
+          </details>
+        )}
       </section>
       <div className="border-t border-border"><Audiences /></div>
       <div className="border-t border-border"><Faq /></div>
-      <section aria-labelledby="dev-title" className="border-t border-border">
-        <div className="mx-auto max-w-7xl px-5 py-10">
-          <details>
-            <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
-              <span id="dev-title">{t("technical")}</span>
-            </summary>
-            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t("devLead")}</p>
-            <ul className="mt-6 grid gap-4 md:grid-cols-3">
-              {tools.map(([title, help, control]) => (
-                <li key={title} className={panel + " space-y-3"}>
-                  <p className="text-sm text-muted-foreground">{t(help)}</p>
-                  {control}
-                </li>
-              ))}
-            </ul>
-            {!wallet && data && <p className="mt-3 text-sm text-muted-foreground">{t("sweepHint")}</p>}
-            {data && (
-              <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-[14rem_1fr]">
-                <dt className="text-muted-foreground">{t("devMint")}</dt><dd><Address value={data.mint.toBase58()} /></dd>
-                <dt className="text-muted-foreground">{t("devPool")}</dt><dd><Address value={data.address.toBase58()} /></dd>
-                <dt className="text-muted-foreground">{t("treasuryAta")}</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
-                <dt className="text-muted-foreground">{t("verifier")}</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
-                <dt className="text-muted-foreground">{t("transferFee")}</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toLocaleString(lang, { minimumFractionDigits: 2 })} % · {t("feeMax")} {amount(data.fee.maximumFee, data.decimals)} SHILL</dd>
-                <dt className="text-muted-foreground">{t("feesSwept")}</dt><dd>{amount(data.pool.totalSwept, data.decimals)} SHILL</dd>
-                <dt className="text-muted-foreground">{t("status")}</dt><dd>{t(data.pool.paused ? "paused" : "active")}</dd>
-              </dl>
-            )}
-          </details>
-        </div>
-      </section>
     </>
   );
 }

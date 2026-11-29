@@ -2,7 +2,10 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { LanguageSwitch, useI18n } from "../lib/i18n";
+import { useState } from "react";
+import idl from "../../shared/shill_me.json";
+import { Footer, Hero, HowItWorks } from "./home";
+import { I18nProvider, LanguageSwitch, useI18n } from "../lib/i18n";
 import type { MessageKey } from "../lib/messages";
 
 export type ScreenName = "dashboard" | "campaigns" | "creator" | "agent";
@@ -42,9 +45,41 @@ export function Header({ screen, children }: { screen: ScreenName; children?: Re
 
 const Connected = dynamic(() => import("./workspace"), {
   ssr: false,
-  loading: () => <p className="mx-auto max-w-7xl px-5 py-10 text-muted-foreground">Shill me…</p>,
+  loading: WorkspaceLoading,
 });
 
+function WorkspaceLoading() {
+  const { t } = useI18n();
+  return (
+    <div className="mx-auto max-w-7xl space-y-4 px-5 py-10">
+      <p role="status" className="text-sm text-muted-foreground">{t("loadingData")}</p>
+      <div aria-hidden="true" className="h-24 rounded-sm border border-border bg-card motion-safe:animate-pulse" />
+    </div>
+  );
+}
+
+function Site({ screen }: { screen: ScreenName }) {
+  const { t } = useI18n();
+  const [accountSlot, setAccountSlot] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <Header screen={screen}>
+        <div ref={setAccountSlot} className="min-h-11 min-w-24 empty:rounded-sm empty:bg-secondary" />
+      </Header>
+      <main>
+        {screen === "dashboard" && <><Hero /><HowItWorks /></>}
+        <Connected screen={screen} accountSlot={accountSlot} loading={<WorkspaceLoading />} />
+      </main>
+      <Footer program={
+        <a className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary"
+          href={`https://explorer.solana.com/address/${idl.address}?cluster=devnet`} target="_blank" rel="noreferrer">
+          {t("footerProgram")}
+        </a>
+      } />
+    </>
+  );
+}
+
 export function Shell({ screen }: { screen: ScreenName }) {
-  return <Connected screen={screen} />;
+  return <I18nProvider><Site screen={screen} /></I18nProvider>;
 }
