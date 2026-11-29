@@ -129,3 +129,11 @@ button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: 0.5; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 
+
+/* Toast enters from below (200 ms ease-out); only applied through motion-safe. */
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* The home diagram's moving tokens are decorative: hide them for reduced motion; the static diagram stays. */
+@media (prefers-reduced-motion: reduce) {
+  .flow-motion { display: none; }
+}

@@ -23,7 +23,10 @@ export function Header({ screen, children }: { screen: ScreenName; children?: Re
           <span aria-hidden className="grid size-9 place-items-center rounded-sm bg-primary font-display text-xl text-primary-foreground">S</span>
           <span className="font-serif text-3xl">Shill me</span>
         </Link>
-        <span className="rounded-sm border border-primary/40 bg-primary/10 px-2 py-1 font-mono text-xs uppercase text-primary">{t("testMode")}</span>
+        <a href="/#faq-modo-de-prueba" title={t("testModeHint")} aria-label={`${t("testMode")}: ${t("testModeHint")}`}
+          className="rounded-sm border border-primary/40 bg-primary/10 px-2 py-1 font-mono text-xs uppercase text-primary transition-colors duration-100 hover:bg-primary/20">
+          {t("testMode")} <span aria-hidden>?</span>
+        </a>
         <nav aria-label={t("mainNav")} className="order-last flex w-full gap-1 overflow-auto md:order-none md:ml-auto md:w-auto">
           {links.map((link) => (
             <Link key={link.screen} href={link.href} aria-current={screen === link.screen ? "page" : undefined} className={`shrink-0 px-2 py-2 text-sm font-semibold uppercase md:px-3 ${screen === link.screen ? "text-primary" : "text-muted-foreground hover:text-foreground"}`}>
@@ -34,31 +37,6 @@ export function Header({ screen, children }: { screen: ScreenName; children?: Re
         <div className="ml-auto flex flex-wrap items-center gap-2 md:ml-0"><LanguageSwitch />{children}</div>
       </div>
     </header>
-  );
-}
-
-export function Hero() {
-  const { t } = useI18n();
-  return (
-    <section className="relative overflow-hidden border-b border-border bg-glow">
-      <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-12 md:py-20 lg:grid-cols-[1.5fr_1fr]">
-        <div>
-          <h1 className="font-display text-[clamp(3.1rem,6.5vw,6.75rem)] leading-[.98] tracking-tight">
-            <span className="block text-primary">{t("heroTitle1")}</span>
-            <span className="block">{t("heroTitle2")}</span>
-          </h1>
-          <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">{t("heroBody")}</p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Link href="/campaigns/" className="rounded-sm bg-primary px-5 py-3 font-semibold text-primary-foreground">{t("heroCampaigns")}</Link>
-            <Link href="/creator/" className="rounded-sm border border-border px-5 py-3 font-semibold hover:border-primary">{t("heroHow")}</Link>
-          </div>
-        </div>
-        <div className="relative hidden min-h-64 items-center justify-center lg:flex" aria-hidden>
-          <div className="halftone absolute inset-0 opacity-40 [mask-image:radial-gradient(ellipse,black,transparent_70%)]" />
-          <span className="relative font-serif text-[8rem] leading-none text-primary">Shill me</span>
-        </div>
-      </div>
-    </section>
   );
 }
 

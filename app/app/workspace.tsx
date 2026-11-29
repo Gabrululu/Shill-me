@@ -21,7 +21,8 @@ import { I18nProvider, useI18n } from "../lib/i18n";
 import type { MessageKey } from "../lib/messages";
 import { AccountButton } from "./account-button";
 import type { Social } from "./account-button";
-import { Header, Hero } from "./shell";
+import { Audiences, Faq, Footer, Hero, HowItWorks, Trust } from "./home";
+import { Header } from "./shell";
 import type { ScreenName } from "./shell";
 
 const panel = "rounded-sm border border-border bg-card p-5 sm:p-6";
@@ -107,46 +108,63 @@ function Content({ screen, social }: { screen: ScreenName; social?: Social }) {
   }, []);
   const isAuthority = !!(wallet && data?.pool.authority.equals(wallet.publicKey));
   const signIn = <AccountButton social={social} align="start" />;
+  const mintForm = (!configuredMint || (screen === "dashboard" && error)) && (
+    <form className={panel + " flex flex-wrap items-end gap-3"} onSubmit={(event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      try {
+        selectMint(String(form.get("mint")));
+      } catch {
+        setError("mintInvalid");
+      }
+    }}>
+      <div className="flex-1 basis-64"><Field label={t("mintLabel")} name="mint" maxLength={44} /></div>
+      <button className={primary}>{t("mintUse")}</button>
+    </form>
+  );
+  const status = <>
+    {configuredMint && (!data || (screen === "creator" && dataOwner !== identity)) && !error && <p role="status" className="text-muted-foreground">{t("loadingData")}</p>}
+    {error && <div className={panel + " space-y-3"}>
+      <p role="alert" className="text-destructive">{t(error)}</p>
+      {configuredMint && <button className={button} type="button" onClick={() => refresh((current) => current + 1)}>{t("retry")}</button>}
+    </div>}
+  </>;
   return (
     <>
       <Header screen={screen}><AccountButton social={social} /></Header>
-      {screen === "dashboard" && <Hero />}
-      <main className="mx-auto max-w-7xl space-y-6 px-5 py-8 md:py-10">
-        {screen !== "dashboard" && <PageTitle screen={screen} />}
-        {(!configuredMint || (screen === "dashboard" && error)) && (
-          <form className={panel + " flex flex-wrap items-end gap-3"} onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            try {
-              selectMint(String(form.get("mint")));
-            } catch {
-              setError("mintInvalid");
-            }
-          }}>
-            <div className="flex-1 basis-64"><Field label={t("mintLabel")} name="mint" maxLength={44} /></div>
-            <button className={primary}>{t("mintUse")}</button>
-          </form>
-        )}
-        {configuredMint && (!data || (screen === "creator" && dataOwner !== identity)) && !error && <p role="status" className="text-muted-foreground">{t("loadingData")}</p>}
-        {error && <div className={panel + " space-y-3"}>
-          <p role="alert" className="text-destructive">{t(error)}</p>
-          {configuredMint && <button className={button} type="button" onClick={() => refresh((current) => current + 1)}>{t("retry")}</button>}
-        </div>}
-        {notice && (
-          <div role="status" className={panel + (notice.failed ? " border-destructive/60" : " border-primary/60")}>
-            {t(notice.message, notice.vars)}{notice.tx && <> <a className="text-primary underline" href={explorer("tx", notice.tx)} target="_blank" rel="noreferrer">{t("receipt")}</a></>}
+      <main>
+        {screen === "dashboard" ? (
+          <Dashboard data={data} wallet={wallet} busy={busy} run={run}>{mintForm}{status}</Dashboard>
+        ) : (
+          <div className="mx-auto max-w-7xl space-y-6 px-5 py-8 md:py-10">
+            <PageTitle screen={screen} />
+            {mintForm}
+            {status}
+            {screen === "campaigns" && data && <Campaigns data={data} wallet={wallet} isAuthority={isAuthority} busy={busy} run={run} signIn={signIn} />}
+            {screen === "creator" && data && dataOwner === identity && <Creator data={data} wallet={wallet} busy={busy} run={run} signIn={signIn} />}
+            {screen === "agent" && data && <AgentLog data={data} />}
           </div>
         )}
-        {screen === "dashboard" && <Dashboard data={data} wallet={wallet} busy={busy} run={run} />}
-        {screen === "campaigns" && data && <Campaigns data={data} wallet={wallet} isAuthority={isAuthority} busy={busy} run={run} signIn={signIn} />}
-        {screen === "creator" && data && dataOwner === identity && <Creator data={data} wallet={wallet} busy={busy} run={run} signIn={signIn} />}
-        {screen === "agent" && data && <AgentLog data={data} />}
       </main>
-      <footer className="mx-auto flex max-w-7xl items-center justify-between border-t border-border px-5 py-6 text-sm text-muted-foreground">
-        <span>Shill me · {t("testMode")}</span>
-        <Address value={programId.toBase58()}>{t("footerProgram")}</Address>
-      </footer>
+      <Footer program={<Address value={programId.toBase58()}>{t("footerProgram")}</Address>} />
+      {notice && <Toast notice={notice} onClose={() => setNotice(undefined)} />}
     </>
+  );
+}
+
+/** Result of the last action, pinned to the viewport so it is visible wherever the button was. */
+function Toast({ notice, onClose }: { notice: Notice; onClose: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div role={notice.failed ? "alert" : "status"}
+      className={`fixed inset-x-4 bottom-4 z-50 flex items-start gap-3 rounded-sm border bg-popover p-4 shadow-lg sm:left-auto sm:max-w-md motion-safe:animate-[toast-in_200ms_cubic-bezier(0,0,0.2,1)] ${notice.failed ? "border-destructive/70" : "border-primary/70"}`}>
+      <span aria-hidden className={notice.failed ? "text-destructive" : "text-success"}>{notice.failed ? "✗" : "✓"}</span>
+      <p className="flex-1 text-sm">
+        {t(notice.message, notice.vars)}
+        {notice.tx && <> <a className="text-primary underline" href={explorer("tx", notice.tx)} target="_blank" rel="noreferrer">{t("receipt")}</a></>}
+      </p>
+      <button type="button" onClick={onClose} aria-label={t("close")} className="-m-2 grid size-10 shrink-0 place-items-center rounded-sm text-muted-foreground hover:text-foreground">✕</button>
+    </div>
   );
 }
 
@@ -185,60 +203,86 @@ function Address({ value, children }: { value: string; children?: ReactNode }) {
   return <a className="break-all text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary" href={explorer("address", value)} target="_blank" rel="noreferrer">{children ?? value}</a>;
 }
 
-function Dashboard({ data, wallet, busy, run }: { data?: Snapshot; wallet?: Wallet; busy: boolean; run: Run }) {
+function Dashboard({ data, wallet, busy, run, children }: { data?: Snapshot; wallet?: Wallet; busy: boolean; run: Run; children: ReactNode }) {
   const { t, amount, lang } = useI18n();
-  const stats = [
-    ["statPending", data?.pending, "statPendingNote"],
+  // Some public RPCs refuse the scan behind "waiting to join the fund"; hide the card instead of showing a dash.
+  const stats = ([
     ["statTreasury", data?.treasury, "statTreasuryNote"],
     ["statReserved", data?.pool.reserved, "statReservedNote"],
     ["statPaid", data?.pool.totalPaid, "statPaidNote"],
-  ] as const;
+    ["statPending", data?.pending, "statPendingNote"],
+  ] as const).filter(([, value]) => !data || value !== null);
+  const guard = (
+    <button type="button" className={button + " border-destructive/60 text-destructive"} disabled={!data || busy} onClick={() => data && void run(async () => {
+      await tryAuthorityWithdrawal(data);
+      return { message: "guardWorks" };
+    })}>{t("testGuard")}</button>
+  );
+  const tools: [MessageKey, MessageKey, ReactNode][] = [
+    ["simulateTrades", "simulateHelp", <button key="simulate" type="button" className={button} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
+      const result = await simulateTradesWithWallet(writer(wallet), wallet.publicKey, data.mint);
+      return { message: "simulated", vars: { amount: amount(BigInt(result.generatedFees), data.decimals) }, tx: result.signature };
+    })}>{t("simulateTrades")}</button>],
+    ["sweep", "sweepHelp", <button key="sweep" type="button" className={button} disabled={!data || !wallet || busy} onClick={() => wallet && void run(async () => ({
+      message: "swept", tx: await sweepFees(wallet),
+    }))}>{t("sweep")}</button>],
+    ["testGuard", "guardHelp", guard],
+  ];
   return (
     <>
-      <section aria-label={t("statSummary")} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map(([title, value, note], index) => (
-          <article key={title} className={panel + (index === 0 ? " border-primary/40 bg-primary/5" : "")}>
-            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground">{t(title)}</h2>
-            <p className={`mt-3 break-all font-mono tabular-nums text-3xl ${index === 0 ? "text-primary" : ""}`}>
-              {value == null ? "—" : amount(value, data!.decimals)}
-            </p>
-            <p className="mt-2 text-sm text-muted-foreground">{value === null ? t("statUnavailable") : `${t("testShill")} · ${t(note)}`}</p>
-          </article>
-        ))}
-      </section>
-      <details className={panel}>
-        <summary className="cursor-pointer font-semibold">{t("technical")}</summary>
-        <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className={primary} disabled={!data || !wallet || busy} onClick={() => data && wallet && void run(async () => {
-              const result = await simulateTradesWithWallet(writer(wallet), wallet.publicKey, data.mint);
-              return { message: "simulated", vars: { amount: amount(BigInt(result.generatedFees), data.decimals) }, tx: result.signature };
-            })}>{t("simulateTrades")}</button>
-            <button type="button" className={button} disabled={!data || !wallet || busy} onClick={() => wallet && void run(async () => ({
-              message: "swept", tx: await sweepFees(wallet),
-            }))}>{t("sweep")}</button>
-            <button type="button" className={button + " border-destructive/60 text-destructive"} disabled={!data || busy} onClick={() => data && void run(async () => {
-              await tryAuthorityWithdrawal(data);
-              return { message: "guardWorks" };
-            })}>{t("testGuard")}</button>
-          </div>
-          {!wallet && data && <p className="text-sm text-muted-foreground">{t("sweepHint")}</p>}
+      <Hero />
+      <HowItWorks />
+      <Trust guard={guard} />
+      <section aria-labelledby="fund-title" className="mx-auto max-w-7xl space-y-6 px-5 py-14 md:py-20">
+        <div>
+          <h2 id="fund-title" className="font-display text-4xl md:text-5xl">{t("fundTitle")}</h2>
+          <p className="mt-3 max-w-2xl text-muted-foreground">{t("fundLead")}</p>
         </div>
-      </details>
-      {data && (
-        <details className={panel}>
-          <summary className="cursor-pointer font-semibold">{t("addresses")}</summary>
-          <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-[11rem_1fr]">
-            <dt className="text-muted-foreground">Mint</dt><dd><Address value={data.mint.toBase58()} /></dd>
-            <dt className="text-muted-foreground">Pool (PDA)</dt><dd><Address value={data.address.toBase58()} /></dd>
-            <dt className="text-muted-foreground">{t("treasuryAta")}</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
-            <dt className="text-muted-foreground">{t("verifier")}</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
-            <dt className="text-muted-foreground">{t("transferFee")}</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toLocaleString(lang, { minimumFractionDigits: 2 })} % · {t("feeMax")} {amount(data.fee.maximumFee, data.decimals)} SHILL</dd>
-            <dt className="text-muted-foreground">{t("feesSwept")}</dt><dd>{amount(data.pool.totalSwept, data.decimals)} SHILL</dd>
-            <dt className="text-muted-foreground">{t("status")}</dt><dd>{t(data.pool.paused ? "paused" : "active")}</dd>
-          </dl>
-        </details>
-      )}
+        {children}
+        <div aria-label={t("statSummary")} className={`grid gap-4 sm:grid-cols-2 ${stats.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+          {stats.map(([title, value, note], index) => (
+            <article key={title} className={panel + (index === 0 ? " border-primary/40 bg-primary/5" : "")}>
+              <h3 className="text-sm font-semibold normal-case tracking-wide text-muted-foreground">{t(title)}</h3>
+              <p className={`mt-3 break-all font-mono tabular-nums text-3xl ${index === 0 ? "text-primary" : ""}`}>
+                {!data ? <span aria-hidden className="inline-block h-8 w-28 rounded-sm bg-muted motion-safe:animate-pulse" /> : value == null ? "—" : amount(value, data.decimals)}
+              </p>
+              <p className="mt-2 text-sm text-muted-foreground">{data && value === null ? t("statUnavailable") : `${t("testShill")} · ${t(note)}`}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+      <div className="border-t border-border"><Audiences /></div>
+      <div className="border-t border-border"><Faq /></div>
+      <section aria-labelledby="dev-title" className="border-t border-border">
+        <div className="mx-auto max-w-7xl px-5 py-10">
+          <details>
+            <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+              <span id="dev-title">{t("technical")}</span>
+            </summary>
+            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t("devLead")}</p>
+            <ul className="mt-6 grid gap-4 md:grid-cols-3">
+              {tools.map(([title, help, control]) => (
+                <li key={title} className={panel + " space-y-3"}>
+                  <p className="text-sm text-muted-foreground">{t(help)}</p>
+                  {control}
+                </li>
+              ))}
+            </ul>
+            {!wallet && data && <p className="mt-3 text-sm text-muted-foreground">{t("sweepHint")}</p>}
+            {data && (
+              <dl className="mt-6 grid gap-4 text-sm sm:grid-cols-[14rem_1fr]">
+                <dt className="text-muted-foreground">{t("devMint")}</dt><dd><Address value={data.mint.toBase58()} /></dd>
+                <dt className="text-muted-foreground">{t("devPool")}</dt><dd><Address value={data.address.toBase58()} /></dd>
+                <dt className="text-muted-foreground">{t("treasuryAta")}</dt><dd><Address value={data.pool.treasury.toBase58()} /></dd>
+                <dt className="text-muted-foreground">{t("verifier")}</dt><dd><Address value={data.pool.verifier.toBase58()} /></dd>
+                <dt className="text-muted-foreground">{t("transferFee")}</dt><dd>{(data.fee.transferFeeBasisPoints / 100).toLocaleString(lang, { minimumFractionDigits: 2 })} % · {t("feeMax")} {amount(data.fee.maximumFee, data.decimals)} SHILL</dd>
+                <dt className="text-muted-foreground">{t("feesSwept")}</dt><dd>{amount(data.pool.totalSwept, data.decimals)} SHILL</dd>
+                <dt className="text-muted-foreground">{t("status")}</dt><dd>{t(data.pool.paused ? "paused" : "active")}</dd>
+              </dl>
+            )}
+          </details>
+        </div>
+      </section>
     </>
   );
 }
@@ -568,7 +612,12 @@ function AgentLog({ data }: { data: Snapshot }) {
   const { t } = useI18n();
   return (
     <section className="space-y-3">
-      {!data.submissions.length && <p className={panel}>{t("noReviews")}</p>}
+      {!data.submissions.length && (
+        <div className={panel + " space-y-4"}>
+          <p>{t("noReviews")}</p>
+          <Link href="/creator/" className={primary + " inline-flex items-center"}>{t("beFirst")}</Link>
+        </div>
+      )}
       {data.submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} campaigns={data.campaigns} />)}
     </section>
   );
@@ -656,7 +705,7 @@ function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campa
             {record.evidence.topic && <><dt className="text-muted-foreground">{t("evidenceTopic")}</dt><dd>{record.evidence.topic}</dd></>}
             {decision?.model && <><dt className="text-muted-foreground">{t("evidenceModel")}</dt><dd className="font-mono">{decision.model}</dd></>}
             <dt className="text-muted-foreground">{t("evidenceScrape")}</dt><dd className="break-all font-mono">{record.evidence.scrapeId}</dd>
-            <dt className="text-muted-foreground">SHA-256</dt><dd className="break-all font-mono">{record.evidenceHash}</dd>
+            <dt className="text-muted-foreground">{t("evidenceFingerprint")}</dt><dd className="break-all font-mono">{record.evidenceHash}</dd>
           </dl>
           <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-sm border border-border bg-background p-3 text-xs">{record.evidence.markdown.slice(0, 2000)}{record.evidence.markdown.length > 2000 ? "\n…" : ""}</pre>
         </details>
