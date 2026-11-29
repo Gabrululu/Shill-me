@@ -2,6 +2,11 @@
 anchor_version = "1.2.2"
 solana_version = "4.1.2"
 
+# The program lives directly in programs/ (programs/Cargo.toml, programs/src/lib.rs).
+# Without this, Anchor treats every subfolder of programs/ as a separate program.
+[workspace]
+members = ["programs"]
+
 [programs.devnet]
 shill_me = "J6Rt9sDbKrXZiJ3TD4hQ6vXz3jKs4MNGHyk3GRzdTYbF"
 
