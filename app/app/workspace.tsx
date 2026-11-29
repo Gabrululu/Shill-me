@@ -9,7 +9,7 @@ import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { postUrl, walletCode } from "../../shared/posts.ts";
-import { simulateTradesWithWallet } from "../../shared/trades.ts";
+import { simulateTradesWithWallet, TradeSimulationError } from "../../shared/trades.ts";
 import {
   AppError, accessRequestLink, attestTransaction, canAirdrop, closeCampaign, configuredMint, createCampaign, endpoint, explorer, netAmount,
   requestTestSol, selectMint, setPaused, snapshot, submitLamports, submitPost, sweepFees, tryAuthorityWithdrawal,
@@ -164,8 +164,14 @@ function Toast({ notice, onClose }: { notice: Notice; onClose: () => void }) {
 
 function actionError(reason: unknown): Pick<Notice, "message" | "vars"> {
   if (reason instanceof AppError) return { message: reason.key, vars: reason.vars };
+  if (reason instanceof TradeSimulationError) {
+    return { message: ({ shill: "tradeNeedsShill", sol: "needsSol", preflight: "tradePreflightFailed" } as const)[reason.reason] };
+  }
   if (!(reason instanceof Error)) return { message: "actionFailed" };
   const detail = reason.message;
+  if (reason.name === "WalletSignTransactionError" && !/user rejected|user declined|cancel/i.test(detail)) {
+    return { message: "walletSigningFailed" };
+  }
   const known: [RegExp, MessageKey][] = [
     [/reject|cancel|denied/i, "cancelled"],
     [/airdrop|429|Too Many|rate/i, "airdropBusy"],

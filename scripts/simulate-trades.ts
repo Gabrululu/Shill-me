@@ -3,7 +3,7 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import { simulateTradesWithWallet } from "../shared/trades.ts";
 import { client, signer } from "./runtime.ts";
 
-export function simulateTrades(payer: Keypair, mint: PublicKey, amount?: bigint) {
+export function simulateTrades(payer: Keypair, mint: PublicKey, amount = 100_000_000_000n) {
   return simulateTradesWithWallet(client(payer), payer.publicKey, mint, amount);
 }
 
