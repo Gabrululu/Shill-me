@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import idl from "../../shared/shill_me.json";
@@ -23,7 +24,7 @@ export function Header({ screen, children }: { screen: ScreenName; children?: Re
     <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
         <Link href="/" className="flex items-center gap-2.5">
-          <span aria-hidden className="grid size-9 place-items-center rounded-sm bg-primary font-display text-xl text-primary-foreground">S</span>
+          <Image src="/logo.svg" alt="" aria-hidden="true" width={36} height={36} priority className="size-9 rounded-sm" />
           <span className="font-serif text-3xl">Shill me</span>
         </Link>
         <a href="/#faq-modo-de-prueba" title={t("testModeHint")} aria-label={`${t("testMode")}: ${t("testModeHint")}`}

@@ -364,6 +364,9 @@ function Campaigns({ data, wallet, isAuthority, busy, run, signIn }: { data: Sna
         {!data.campaigns.length && <p className={panel}>{t("noCampaigns")}</p>}
         {data.campaigns.map((campaign) => (
           <CampaignCard key={campaign.publicKey.toBase58()} data={data} campaign={campaign}>
+            <Link href={`/agent/?campaign=${campaign.publicKey.toBase58()}`} className={button + " inline-flex items-center"}>
+              {t("campaignResults")}
+            </Link>
             {isAuthority && wallet && campaign.account.status.open && (
               <button type="button" className={button} disabled={busy} onClick={() => void run(async () => ({
                 message: "closedNotice", tx: await closeCampaign(wallet, campaign.publicKey),
@@ -414,7 +417,7 @@ function CampaignCard({ data, campaign, children }: { data: Snapshot; campaign: 
         </dl>
         <p className="mt-3"><Address value={campaign.publicKey.toBase58()}>{t("campaignOnChain")}</Address></p>
       </details>
-      {children}
+      {children && <div className="flex flex-wrap items-center gap-3">{children}</div>}
     </article>
   );
 }
@@ -613,7 +616,7 @@ function Creator({ data, wallet, busy, run, signIn }: { data: Snapshot; wallet?:
           <h2 className="font-display text-2xl">{t("myPosts")}</h2>
           {!data.submissions.length && <p className="text-muted-foreground">{t("noPosts")}</p>}
           {data.submissions.some((row) => row.account.status.pending) && <p className="text-sm text-muted-foreground">{t("pendingRefresh")}</p>}
-          {data.submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} campaigns={data.campaigns} />)}
+          {data.submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} data={data} />)}
         </section>
       )}
     </>
@@ -622,15 +625,35 @@ function Creator({ data, wallet, busy, run, signIn }: { data: Snapshot; wallet?:
 
 function AgentLog({ data }: { data: Snapshot }) {
   const { t } = useI18n();
+  const [campaignFilter, setCampaignFilter] = useState(() => new URLSearchParams(location.search).get("campaign") ?? "");
+  const selectedCampaign = data.campaigns.find(({ publicKey }) => publicKey.toBase58() === campaignFilter);
+  const submissions = selectedCampaign
+    ? data.submissions.filter(({ account }) => account.campaign.equals(selectedCampaign.publicKey))
+    : data.submissions;
+  function filterCampaign(value: string) {
+    setCampaignFilter(value);
+    const url = new URL(location.href);
+    if (value) url.searchParams.set("campaign", value);
+    else url.searchParams.delete("campaign");
+    window.history.replaceState(null, "", url);
+  }
   return (
     <section className="space-y-3">
-      {!data.submissions.length && (
+      <label className="block max-w-sm text-sm font-semibold">{t("filterCampaign")}
+        <select className={field} value={selectedCampaign?.publicKey.toBase58() ?? ""} onChange={(event) => filterCampaign(event.target.value)}>
+          <option value="">{t("allCampaigns")}</option>
+          {data.campaigns.map(({ publicKey, account }) => (
+            <option key={publicKey.toBase58()} value={publicKey.toBase58()}>{account.code}</option>
+          ))}
+        </select>
+      </label>
+      {!submissions.length && (
         <div className={panel + " space-y-4"}>
-          <p>{t("noReviews")}</p>
-          <Link href="/creator/" className={primary + " inline-flex items-center"}>{t("beFirst")}</Link>
+          <p>{selectedCampaign ? t("noCampaignReviews") : t("noReviews")}</p>
+          {!selectedCampaign && <Link href="/creator/" className={primary + " inline-flex items-center"}>{t("beFirst")}</Link>}
         </div>
       )}
-      {data.submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} campaigns={data.campaigns} />)}
+      {submissions.map((row) => <Review key={row.publicKey.toBase58()} row={row} data={data} />)}
     </section>
   );
 }
@@ -647,12 +670,13 @@ const monitorText: Record<MonitorCheck["status"], MessageKey> = {
   same: "monitorSame", new: "monitorNew", changed: "monitorChanged", removed: "monitorRemoved", error: "monitorError",
 };
 
-function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campaign>[] }) {
-  const { t, lang, date } = useI18n();
+function Review({ row, data }: { row: Row<Submission>; data: Snapshot }) {
+  const { t, lang, date, amount } = useI18n();
   const entry = row.account;
-  const campaign = campaigns.find(({ publicKey }) => publicKey.equals(entry.campaign))?.account;
+  const campaign = data.campaigns.find(({ publicKey }) => publicKey.equals(entry.campaign))?.account;
   const [tx, setTx] = useState<string | null>(null);
   const [view, setView] = useState<EvidenceView | "error">();
+  const [evidenceAttempt, setEvidenceAttempt] = useState(0);
   const publicKey = row.publicKey;
   const key = publicKey.toBase58();
   const reviewed = !entry.status.pending;
@@ -662,43 +686,126 @@ function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campa
     let active = true;
     const submission = new PublicKey(key);
     void attestTransaction(submission).then((signature) => { if (active) setTx(signature); }).catch(() => {});
+    return () => { active = false; };
+    // The on-chain hash never changes after review, so the submission key identifies the request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewed, key]);
+  useEffect(() => {
+    if (!reviewed) return;
+    let active = true;
+    const submission = new PublicKey(key);
     void verifiedEvidence(submission, onChainHash).then((value) => { if (active) setView(value); })
       .catch(() => { if (active) setView("error"); });
     return () => { active = false; };
     // The on-chain hash never changes after review, so the submission key identifies the request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reviewed, key]);
+  }, [reviewed, key, evidenceAttempt]);
   const status: MessageKey = entry.status.paid ? "statusPaid" : entry.status.rejected ? "statusRejected" : "statusPending";
+  const statusTone = entry.status.paid ? "border-success/40 bg-success/10 text-success"
+    : entry.status.rejected ? "border-destructive/40 bg-destructive/10 text-destructive"
+      : "border-primary/40 bg-primary/10 text-primary";
+  const statusMark = entry.status.paid ? "✓" : entry.status.rejected ? "×" : "…";
   const record = view && view !== "error" ? view.record : null;
   const decision = record?.decision;
   const aiReason = decision?.judge === "ai" ? (lang === "es" ? decision.reasonEs ?? decision.reason : decision.reason) : null;
   const reason = entry.status.rejected && !aiReason ? reasons[entry.reasonCode] ?? "reasonOther" : null;
+  const rejectionReason = aiReason ?? (reason ? t(reason) : t("reasonOther"));
   const checks = record?.evidence.checks;
   const lastCheck = record?.monitoring.at(-1);
   const link = evidenceUrl(publicKey);
+  let postHref: string | null = null;
+  try {
+    postHref = postUrl(entry.url).href;
+  } catch {
+    // Keep malformed on-chain URLs as text instead of rendering them as links.
+  }
+  const checkItems = checks ? [
+    { label: t("checkCampaignCode"), value: record?.campaignCode ?? campaign?.code ?? "—", ok: checks.campaignCode, result: checks.campaignCode ? t("checkFound") : t("checkMissing") },
+    { label: t("checkWalletCode"), value: walletCode(entry.creator.toBase58()), ok: checks.walletCode, result: checks.walletCode ? t("checkFound") : t("checkMissing") },
+    { label: t("checkAuthor"), value: checks.authorHandle ?? t("checkAuthorNone"), ok: checks.authorMatches, result: checks.authorMatches ? t("checkAuthorMatches") : t("checkAuthorMismatch") },
+  ] : [];
   return (
-    <article className={panel + " space-y-3"}>
-      <div className="flex flex-wrap justify-between gap-2">
-        <h3 className="font-semibold">{campaign?.code ?? t("campaign")}</h3>
-        <span className={entry.status.paid ? "text-success" : entry.status.rejected ? "text-destructive" : "text-primary"}>{t(status)}</span>
+    <article aria-labelledby={`review-${key}`} className={`${panel} space-y-4 border-l-4 ${
+      entry.status.paid ? "border-l-success" : entry.status.rejected ? "border-l-destructive" : "border-l-primary"
+    }`}>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{t("campaign")}</p>
+          <h3 id={`review-${key}`} className="font-display text-2xl">{campaign?.code ?? t("campaign")}</h3>
+        </div>
+        <span role="status" className={`inline-flex min-h-10 items-center gap-2 rounded-sm border px-3 text-sm font-bold ${statusTone}`}>
+          <span aria-hidden="true">{statusMark}</span>{t(status)}
+        </span>
+      </header>
+      <div className="rounded-sm border border-border bg-background p-3">
+        <p className="font-mono text-xs uppercase tracking-wide text-muted-foreground">{t("postLink")}</p>
+        {postHref ? (
+          <a href={postHref} target="_blank" rel="noreferrer" className="mt-1 inline-flex min-h-11 max-w-full items-center gap-2 break-all text-sm font-semibold text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary">
+            {entry.url}<span aria-hidden="true">↗</span>
+          </a>
+        ) : <p className="mt-1 break-all text-sm">{entry.url}</p>}
       </div>
-      <p className="break-all text-sm">{entry.url}</p>
-      <p className="text-sm text-muted-foreground">{t("account")} <Address value={entry.creator.toBase58()}>{entry.creator.toBase58().slice(0, 8)}…</Address></p>
-      {aiReason && <p className="text-sm"><span className="font-semibold">{t("agentReason")}:</span> {aiReason}</p>}
-      {reason && <p className="text-sm">{t(reason)}</p>}
-      {checks && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <li><Mark ok={checks.campaignCode} /> {t("checkCampaignCode")}</li>
-          <li><Mark ok={checks.walletCode} /> {t("checkWalletCode")}</li>
-          <li><Mark ok={checks.authorMatches} /> {t("checkAuthor")}: <span className="font-mono">{checks.authorHandle ?? t("checkAuthorNone")}</span></li>
-        </ul>
-      )}
-      {reviewed && view && (
-        <p className="text-sm" role="status">
-          {view === "error" || view.verified === null ? <span className="text-muted-foreground">{t("evidenceMissing")}</span>
-            : view.verified ? <><Mark ok /> {t(record?.evidence.markdown ? "evidenceVerified" : "evidenceEmpty")}</>
-            : <><Mark ok={false} /> {t("evidenceMismatch")}</>}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+        <p className="text-muted-foreground">{t("account")} <Address value={entry.creator.toBase58()}>{entry.creator.toBase58().slice(0, 8)}…</Address></p>
+        {reviewed && <p className="text-muted-foreground">{t("reviewedAt", { date: date(new Date(entry.reviewedAt.toNumber() * 1000)) })}</p>}
+      </div>
+      <section className={`space-y-1 rounded-sm border p-4 ${
+        entry.status.paid ? "border-success/30 bg-success/5" : entry.status.rejected ? "border-destructive/30 bg-destructive/5" : "border-primary/30 bg-primary/5"
+      }`} aria-label={t("reviewOutcome")}>
+        <h4 className="text-sm font-bold">{t("reviewOutcome")}</h4>
+        <p className="text-sm leading-relaxed">
+          {entry.status.paid ? t("reviewPaidSummary") : entry.status.rejected
+            ? <><span className="font-semibold">{t("reviewReason")}:</span> {rejectionReason}</>
+            : t("reviewPendingSummary")}
         </p>
+        {entry.status.rejected && <p className="text-sm text-muted-foreground">{t("reviewNextStep")}</p>}
+        {entry.status.paid && aiReason && <p className="text-sm"><span className="font-semibold">{t("agentReason")}:</span> {aiReason}</p>}
+        {entry.status.paid && campaign && (
+          <p className="pt-1 font-mono text-sm font-semibold tabular-nums text-success">
+            {t("reviewPayout", { amount: amount(netAmount(campaign.payoutPerPost, data.fee), data.decimals) })}
+          </p>
+        )}
+      </section>
+      {checkItems.length > 0 && (
+        <section className="space-y-2" aria-label={t("reviewChecks")}>
+          <h4 className="text-sm font-bold">{t("reviewChecks")}</h4>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {checkItems.map((item) => (
+              <li key={item.label} className={`rounded-sm border p-3 ${item.ok ? "border-success/30 bg-success/5" : "border-destructive/40 bg-destructive/5"}`}>
+                <div className="flex items-start gap-2">
+                  <Mark ok={item.ok} />
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-xs text-muted-foreground">{item.label}</p>
+                    <p className="break-words font-mono text-sm">{item.value}</p>
+                    <p className={`text-xs font-semibold ${item.ok ? "text-success" : "text-destructive"}`}>{item.result}</p>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {reviewed && (
+        <section className="space-y-2 rounded-sm border border-border p-4" aria-label={t("proofStatus")} aria-busy={!view}>
+          <h4 className="text-sm font-bold">{t("proofStatus")}</h4>
+          {!view && <p role="status" className="text-sm text-muted-foreground">{t("evidenceLoading")}</p>}
+          {view === "error" && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-destructive">{t("evidenceLoadFailed")}</p>
+              <button type="button" className={button} onClick={() => {
+                setView(undefined);
+                setEvidenceAttempt((attempt) => attempt + 1);
+              }}>{t("retryProof")}</button>
+            </div>
+          )}
+          {view && view !== "error" && (
+            <p className="text-sm" role="status">
+              {view.verified === null ? <span className="text-muted-foreground">{t("evidenceMissing")}</span>
+                : view.verified ? <><Mark ok /> {t(record?.evidence.markdown ? "evidenceVerified" : "evidenceEmpty")}</>
+                  : <><Mark ok={false} /> {t("evidenceMismatch")}</>}
+            </p>
+          )}
+        </section>
       )}
       {entry.status.paid && record && (
         <p className="text-sm">
@@ -712,7 +819,9 @@ function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campa
       )}
       {record?.evidence.markdown && (
         <details className="text-sm">
-          <summary className="cursor-pointer font-semibold">{t("evidenceDetails")}</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-sm border border-border px-3 font-semibold hover:border-primary focus-visible:border-primary">
+            {t("evidenceDetails")}<span aria-hidden="true">⌄</span>
+          </summary>
           <dl className="mt-3 grid gap-2 sm:grid-cols-[10rem_1fr]">
             {record.evidence.topic && <><dt className="text-muted-foreground">{t("evidenceTopic")}</dt><dd>{record.evidence.topic}</dd></>}
             {decision?.model && <><dt className="text-muted-foreground">{t("evidenceModel")}</dt><dd className="font-mono">{decision.model}</dd></>}
@@ -722,7 +831,7 @@ function Review({ row, campaigns }: { row: Row<Submission>; campaigns: Row<Campa
           <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap rounded-sm border border-border bg-background p-3 text-xs">{record.evidence.markdown.slice(0, 2000)}{record.evidence.markdown.length > 2000 ? "\n…" : ""}</pre>
         </details>
       )}
-      <div className="flex flex-wrap gap-4 text-sm">
+      <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border pt-3 text-sm">
         <Address value={key}>{t("recordOnChain")}</Address>
         {tx && <a href={explorer("tx", tx)} target="_blank" rel="noreferrer" className="text-primary underline">{t("receipt")}</a>}
         {record && link && <a href={link} target="_blank" rel="noreferrer" className="text-primary underline">{t("evidenceJson")}</a>}
